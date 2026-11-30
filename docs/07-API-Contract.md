@@ -4,7 +4,7 @@ Backend DTO fields and frontend usage must match these names exactly (camelCase)
 
 ## Conventions
 - Base path `/api`. JSON only (except CSV export and CSV upload). Timestamps: ISO-8601 UTC strings, e.g. `"2026-12-31T12:30:00Z"`. Missing values are `null`, never omitted.
-- Auth header: `Authorization: Bearer <accessToken>`. Roles: `/api/forms/**`, `/api/sections/**`, `/api/dimensions/**`, `/api/questions/**` need ADMIN. `/api/fill/**`, `/api/submissions/**` need RESPONDENT. `/api/public/**` and `/api/auth/**` are public (`/auth/me` needs any valid token).
+- Auth header: `Authorization: Bearer <accessToken>`. Roles: `/api/admin/**`, `/api/forms/**`, `/api/sections/**`, `/api/dimensions/**`, `/api/questions/**` need ADMIN. `/api/respondent/**`, `/api/fill/**`, `/api/submissions/**` need RESPONDENT. `/api/public/**` and listed auth entry points are public; `/api/auth/me` needs any normal access token. `/api/auth/password/first-change` requires the short-lived password-change token.
 - Error body for every failure: `{ "status": 400, "message": "text", "fieldErrors": [ { "field": "email", "message": "text" } ] }` (`fieldErrors` may be empty).
 - Status codes: 400 invalid input, 401 not logged in or bad token, 403 wrong role or not allowed, 404 not found or not yours, 409 conflict (duplicate email, stale rowVersion), 410 closed or expired, 422 business validation (import, publish, submit), 429 login throttled.
 - Enums. `role`: `ADMIN`, `RESPONDENT`. `storedStatus`: `DRAFT`, `SAVED`, `PUBLISHED`, `CLOSED`. `displayStatus`: `DRAFT`, `SAVED`, `PUBLISHED` (not open yet), `OPEN`, `EXPIRED`, `CLOSED`. `submissionStatus`: `DRAFT`, `SUBMITTED`. `answerState`: `ANSWERED`, `REVIEW`.
@@ -12,10 +12,16 @@ Backend DTO fields and frontend usage must match these names exactly (camelCase)
 - **displayStatus rule:** stored `CLOSED` -> `CLOSED`. Stored `PUBLISHED` -> if now < opensAt `PUBLISHED`, if now > expiresAt `EXPIRED`, else `OPEN`. Otherwise the stored value.
 
 ## Auth
-`POST /auth/register` `{ "name","email","password" }` -> 201 `{ "accessToken":"...", "user":{ "id":1,"name":"","email":"","role":"RESPONDENT" } }` and sets cookie `assay_rt`. 409 if email exists. Password min 8 characters.
-`POST /auth/login` `{ "email","password" }` -> 200 same body as register. 401 message `Invalid email or password` (same for unknown email). 429 when throttled.
+`POST /auth/register` is disabled -> 403 `Respondent accounts are created by an admin`.
+`POST /auth/login` `{ "email","password" }` -> 200 `{ "accessToken":"...", "user":{ "id":1,"name":"","email":"","role":"ADMIN"|"RESPONDENT" } }` and sets cookie `assay_rt`. A valid temporary password instead returns `{ "mustChangePassword":true,"passwordChangeToken":"...","user":{ "id":1,"name":"","email":"","role":"RESPONDENT" } }` with no normal access token or refresh cookie. The temporary password expires 48 hours after creation or regeneration. 401 message `Invalid email or password` for bad credentials. 429 when throttled.
+`POST /auth/password/first-change` (password-change token) `{ "password":"..." }` -> 200 normal login body and sets cookie `assay_rt`. Password min 8 characters. The challenge token expires after 10 minutes and cannot access other API routes. 401 if temporary credentials expired; 403 if the token is not a password-change token.
 `POST /auth/refresh` (cookie + header `X-Requested-With: assay`) -> 200 same body. 401 if the cookie token is missing, expired, revoked.
 `POST /auth/logout` -> 204 (revokes token, clears cookie). `GET /auth/me` -> `{ "id","name","email","role" }`.
+
+## Admin respondent accounts
+`GET /admin/respondents?q=` (ADMIN) -> `[ { "id","name","email","mustChangePassword","temporaryPasswordExpiresAt":null|ts } ]`. Search matches respondent name or normalized email. Admin accounts are excluded.
+`POST /admin/respondents` `{ "name","email" }` -> 201 `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. The plaintext temporary password is returned only by this create response. 409 if the email already has an account.
+`POST /admin/respondents/{id}/temporary-password` -> `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. Replaces the password, requires a first-login change, and revokes refresh tokens. The plaintext is returned only once.
 
 ## Forms
 `GET /forms/overview` -> array of
@@ -84,9 +90,11 @@ Scoring only uses `selected_option_id` options that have a `score`. `isNa` optio
 `POST /forms/{id}/link/regenerate` -> 200 `{ "link","shareToken" }` (old token stops working, 404).
 `POST /forms/{id}/unpublish` -> 204 (stored status `CLOSED`; the link then shows closed). Publishing again reopens it.
 `GET /forms/{id}/versions` -> `[ { "versionNo","status","publishedAt","expiresAt","responseCount" } ]`.
-Assignments (last phase): `GET /forms/{id}/assignments` -> `[ { "email","registered":true,"submissionStatus":null|"DRAFT"|"SUBMITTED" } ]`; `PUT /forms/{id}/assignments` `{ "emails":["a@x.com"] }` -> 200 `{ "count":1 }` (replaces the list; lowercased). When a form has assignments, only those emails can start it (403 `You are not invited to this form.`).
+Assignments: `GET /forms/{id}/assignments` -> `[ { "email","registered":true,"submissionStatus":null|"DRAFT"|"SUBMITTED" } ]`; `PUT /forms/{id}/assignments` `{ "emails":["a@x.com"] }` -> 200 `{ "count":1 }` (replaces the list; lowercased). Every email must belong to an active RESPONDENT account. When a form has assignments, only those emails can start it (403 `You are not invited to this form.`).
 
 ## Respondent
+`GET /respondent/assessments` (RESPONDENT) -> array of `{ "formId","title","displayStatus","opensAt":null|ts,"expiresAt":null|ts,"assignedAt","submissionId":null|int,"submissionStatus":null|"DRAFT"|"SUBMITTED","answeredCount","totalCount","submittedAt":null|ts,"lastSavedAt":null|ts,"readOnly","linkActive" }`. Returns only the authenticated respondent's assignments, matched by normalized account email. Forms with no published version or deleted forms are omitted. `readOnly` follows the submission's version settings and form expiry/closed status. `linkActive` indicates whether the form can still be launched.
+`POST /respondent/assessments/{formId}/start` (RESPONDENT) -> `{ "submissionId":5,"status":"DRAFT"|"SUBMITTED" }`. The server requires an assignment for the authenticated respondent and applies the same open, expiry and close checks as link start. 404 if the form is not assigned to the caller or has no active published link; 403 if not open yet; 410 if closed or expired. Starting again returns the respondent's existing submission.
 `POST /fill/{token}/start` -> 200 `{ "submissionId":5,"status":"DRAFT" }` (creates or returns the user's single submission for the current published version). Errors: 404 invalid token, 410 `This form closed on <date>.` for expired or closed, 403 `This form opens on <date>.`, 403 invited-only, 403 if the caller is an ADMIN (the landing page tells admins to sign out to answer).
 `GET /submissions/{id}` -> 200
 ```

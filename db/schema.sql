@@ -13,6 +13,8 @@ CREATE TABLE users (
   password_hash    VARCHAR(255) NOT NULL COMMENT 'BCrypt',
   role             VARCHAR(12) NOT NULL COMMENT 'ADMIN, RESPONDENT',
   status           VARCHAR(10) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE, DISABLED',
+  must_change_password BOOLEAN NOT NULL DEFAULT FALSE COMMENT 'temporary password must be replaced before normal access',
+  temporary_password_expires_at TIMESTAMP(6) NULL COMMENT 'expiry of an unused temporary password',
   created_at       TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   last_login_at    TIMESTAMP(6) NULL,
   PRIMARY KEY (id),

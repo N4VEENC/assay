@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, DD, Switch, toast } from '../components.jsx';
+import RespondentPicker from '../components/RespondentPicker.jsx';
 
 const types = [
   ['SHORT','Short answer','▱'],['LONG','Paragraph','☷'],['SINGLE','Multiple choice','◉'],['MULTI','Checkboxes','☑'],['DROPDOWN','Dropdown','▾'],['YES_NO','Yes / No','⇄'],['SCALE','Linear scale','╱'],['RATING','Rating','☆'],['LIKERT','Likert','▤'],['NPS','Net promoter','⌁'],['RANKING','Ranking','⇅'],['DATE','Date','▦'],['TIME','Time','◷'],['NUMBER','Number','#'],['EMAIL','Email','@']
@@ -16,10 +17,12 @@ const validationValue = (kind) => kind==='none'?null:kind==='requireComment'?{re
 export default function Builder() {
   const { id } = useParams();
   const [d,setD] = useState(null), [section,setSection] = useState(null), [question,setQuestion] = useState(null), [sideWidth,setSideWidth] = useState(310);
-  const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null),[inviteEmails,setInviteEmails]=useState('');
+  const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null),[invitees,setInvitees]=useState([]),[respondents,setRespondents]=useState([]),[assignmentsLoaded,setAssignmentsLoaded]=useState(false);
   const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);setD(r.data);setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
   useEffect(()=>{load();},[id]);
-  useEffect(()=>{if(drawer)api.get(`/forms/${id}/assignments`).then(r=>setInviteEmails(r.data.map(x=>x.email).join('\n'))).catch(()=>setInviteEmails(''));},[drawer,id]);
+  const refreshRespondents=async()=>{try{const r=await api.get('/admin/respondents');setRespondents(r.data);setInvitees((current)=>current.map((person)=>r.data.find((user)=>user.email.toLowerCase()===person.email.toLowerCase())||person));}catch(e){toast(msg(e));}};
+  const loadAssignments=async()=>{setAssignmentsLoaded(false);try{const [a,u]=await Promise.all([api.get(`/forms/${id}/assignments`),api.get('/admin/respondents')]);setRespondents(u.data);setInvitees(a.data.map((item)=>{const user=u.data.find(x=>x.email.toLowerCase()===item.email.toLowerCase());return user?{...user,registered:true}:{id:`legacy-${item.email}`,name:item.email,email:item.email,registered:item.registered};}));setAssignmentsLoaded(true);}catch(e){toast(msg(e));}};
+  useEffect(()=>{if(drawer)loadAssignments();},[drawer,id]);
   const selected=d?.sections.find(s=>s.id===section);
   const mutate=async(fn)=>{try{await fn();await load();}catch(e){toast(msg(e));}};
   const updateLocal=(qid,patch)=>setD((old)=>({...old,sections:old.sections.map(s=>({...s,questions:s.questions.map(q=>q.id===qid?{...q,...patch}:q)}))}));
@@ -29,7 +32,10 @@ export default function Builder() {
   const addQuestion=()=>selected&&mutate(async()=>{const r=await api.post(`/sections/${selected.id}/questions`,{dimensionId:selected.dimensions[0]?.id??null,text:'New question',type:'SHORT',helpText:'',mandatory:false,validation:null,config:null,options:[]});setQuestion(r.data.id);});
   const beginResize=(e)=>{e.preventDefault();const start=e.clientX,width=sideWidth;document.body.classList.add('is-resizing');const move=(event)=>setSideWidth(Math.min(520,Math.max(230,width+event.clientX-start)));const end=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.body.classList.remove('is-resizing');};document.addEventListener('pointermove',move);document.addEventListener('pointerup',end,{once:true});};
   const saveDraft=()=>mutate(()=>api.post(`/forms/${id}/save-draft`)).then(()=>toast('Draft saved'));
-  const publish=async()=>{try{const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();}catch(e){toast(msg(e));}};
+  const saveAssignments=()=>api.put(`/forms/${id}/assignments`,{emails:invitees.map((person)=>person.email)});
+  const saveInvitees=async()=>{try{await saveAssignments();toast('Respondents saved');await loadAssignments();}catch(e){toast(msg(e));}};
+  const publish=async()=>{try{await saveAssignments();const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();await loadAssignments();}catch(e){toast(msg(e));}};
+  const unpublish=async()=>{try{await api.post(`/forms/${id}/unpublish`);setD((old)=>old?{...old,form:{...old.form,storedStatus:'CLOSED',displayStatus:'CLOSED'}}:old);toast('Form unpublished. The share link is now closed.');await load();}catch(e){toast(msg(e));}};
   const reorder=async(type,parentId,items,from,to)=>{const group=`${type}-${parentId??'all'}`,before=new Map([...document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)].map(el=>[el.dataset.flipItem,el.getBoundingClientRect().top]));const next=[...items];const [x]=next.splice(from,1);next.splice(to,0,x);setD((old)=>({...old,sections:type==='SECTIONS'?next:old.sections.map(s=>s.id===parentId?{...s,[type==='DIMENSIONS'?'dimensions':'questions']:next}:s)}));requestAnimationFrame(()=>{for(const el of document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)){const delta=(before.get(el.dataset.flipItem)||el.getBoundingClientRect().top)-el.getBoundingClientRect().top;if(delta){el.style.transition='transform 0s';el.style.transform=`translateY(${delta}px)`;requestAnimationFrame(()=>{el.style.transition='transform 280ms var(--ease)';el.style.transform='';});}}});try{await api.put(`/forms/${id}/order`,{type,parentId,ids:next.map(x=>x.id)});await load();}catch(e){toast(msg(e));await load();}};
   const copy=()=>{if(link)navigator.clipboard?.writeText(link).then(()=>toast('Link copied'));};
   if(!d)return <><AdminBar id={id} active="builder"/><div className="page muted">Loading</div></>;
@@ -67,6 +73,20 @@ export default function Builder() {
         </section>)}</div><button className="link-btn add-question" onClick={addQuestion}>+ Add question</button>
       </>}</main>
     </div>
-    {drawer&&<div className="overlay"><div className="drawer"><span className="eyebrow">Publish</span><h2 className="h2">Share this assessment</h2><label className="field-label">Opens at (optional)</label><input type="datetime-local" onChange={e=>setD({...d,opensAt:e.target.value})}/><label className="field-label">Expires</label><input type="datetime-local" value={exp} onChange={e=>setExp(e.target.value)}/><label className="field-label">Invited emails (one per line; empty keeps link open)</label><textarea rows="5" value={inviteEmails} onChange={e=>setInviteEmails(e.target.value)}/><button className="link-btn" onClick={()=>mutate(async()=>{const emails=inviteEmails.split(/[\s,;]+/).filter(Boolean);await api.put(`/forms/${id}/assignments`,{emails});toast('Invitations saved');})}>Save invitations</button>{link&&<><label className="field-label">Link</label><div className="row"><input readOnly value={link}/><button className="link-btn" onClick={copy}>Copy</button></div></>}<div className="row drawer-actions"><button className="btn-solid" onClick={publish}>{link?'Publish again':'Publish'}</button>{link&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);})}>Regenerate</button><a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a><button className="link-btn link-btn--danger" onClick={()=>mutate(()=>api.post(`/forms/${id}/unpublish`))}>Unpublish</button></>}<button className="link-btn" onClick={()=>setDrawer(false)}>Close</button></div></div></div>}
+    {drawer&&<div className="overlay"><div className="drawer" role="dialog" aria-modal="true" aria-labelledby="publish-title">
+      <div className="drawer-heading"><span className="eyebrow">Publish</span><button className="link-btn" onClick={()=>setDrawer(false)}>Close</button></div>
+      <h2 id="publish-title" className="h2">Share this assessment</h2>
+      <div className="drawer-dates">
+        <label><span className="field-label">Opens at (optional)</span><input type="datetime-local" value={d.opensAt||''} onChange={e=>setD({...d,opensAt:e.target.value})}/></label>
+        <label><span className="field-label">Expires</span><input type="datetime-local" value={exp} onChange={e=>setExp(e.target.value)}/></label>
+      </div>
+      <section className="drawer-assignment-section">
+        <div className="assignment-picker-heading"><p className="muted">Choose existing accounts. Leave this list empty to allow anyone with the link.</p><a className="link-btn" href="/admin/respondents/new" target="_blank" rel="noreferrer">+ Create respondent account</a></div>
+        <RespondentPicker options={respondents} selected={invitees} onChange={setInvitees}/>
+        <div className="row drawer-assignment-actions"><button className="link-btn" onClick={refreshRespondents}>Refresh list</button><button className="link-btn" disabled={!assignmentsLoaded} onClick={saveInvitees}>Save respondents</button></div>
+      </section>
+      {link&&<section className="drawer-link-section"><label className="field-label" htmlFor="published-form-link">Link</label><div className="drawer-link-row"><input id="published-form-link" className="drawer-link-input" readOnly value={link}/><button className="link-btn" onClick={copy}>Copy</button></div>{d.form.displayStatus==='CLOSED'&&<p className="drawer-closed-status" role="status"><span className="status-dot status-dot--bad" aria-hidden="true"/>Form unpublished. This link is closed.</p>}</section>}
+      <div className="drawer-actions"><button className="btn-solid" disabled={!assignmentsLoaded} onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish'}</button>{link&&<div className="row drawer-secondary-actions">{d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);})}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a></div>}</div>
+    </div></div>}
   </>;
 }

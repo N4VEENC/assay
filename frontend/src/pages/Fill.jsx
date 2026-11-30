@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
 import { useAuth } from '../auth.jsx';
 import { Switch, toast } from '../components.jsx';
@@ -111,7 +111,7 @@ export default function Fill() {
 
   const top = (
     <div className="topbar">
-      <div className="brand">assay<i>.</i></div><span className="spacer" />
+      <div className="brand">assay<i>.</i></div><Link className="topbar__tab" to="/">My assessments</Link><span className="spacer" />
       <span className={'save-state'+(saved==='Saving'?' is-saving':'')} aria-live="polite"><i aria-hidden="true"/>{saved}</span><span className="eyebrow">{user?.name}</span>
       <button className="link-btn" onClick={logout}>Sign out</button>
     </div>

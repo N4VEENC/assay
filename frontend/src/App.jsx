@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Guard, home, useAuth } from './auth.jsx';
 import Login from './pages/Login.jsx';
 import Forms from './pages/Forms.jsx';
@@ -7,13 +7,24 @@ import Builder from './pages/Builder.jsx';
 import Landing from './pages/Landing.jsx';
 import Fill from './pages/Fill.jsx';
 import { Responses, Person } from './pages/Responses.jsx';
+import MyAssessments from './pages/MyAssessments.jsx';
+import FirstPasswordChange from './pages/FirstPasswordChange.jsx';
+import { Respondents } from './pages/Respondents.jsx';
+import RespondentCreate from './pages/RespondentCreate.jsx';
 
 function Home() {
   const { user, loading } = useAuth();
   if (loading) return <div className="page muted">Loading</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/respondent/login" replace />;
   if (user.role === 'ADMIN') return <Navigate to={home(user)} replace />;
-  return <div className="page"><div className="brand">assay<i>.</i></div><p className="muted home-note">Open the link you received to start an assessment.</p></div>;
+  return <MyAssessments />;
+}
+
+function LegacyLoginRedirect() {
+  const location = useLocation();
+  const returnTo = new URLSearchParams(location.search).get('returnTo');
+  const portal = returnTo?.startsWith('/admin/') ? '/admin/login' : '/respondent/login';
+  return <Navigate to={portal + location.search} replace />;
 }
 
 export default function App() {
@@ -119,10 +130,15 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
-      <Route path="/login" element={<Login mode="login" />} />
-      <Route path="/register" element={<Login mode="register" />} />
+      <Route path="/login" element={<LegacyLoginRedirect />} />
+      <Route path="/register" element={<Navigate to="/respondent/login" replace />} />
+      <Route path="/admin/login" element={<Login role="ADMIN" />} />
+      <Route path="/respondent/login" element={<Login role="RESPONDENT" />} />
+      <Route path="/respondent/first-password" element={<FirstPasswordChange />} />
       <Route path="/f/:token" element={<Landing />} />
       <Route path="/admin/forms" element={<Guard role="ADMIN"><Forms /></Guard>} />
+      <Route path="/admin/respondents" element={<Guard role="ADMIN"><Respondents /></Guard>} />
+      <Route path="/admin/respondents/new" element={<Guard role="ADMIN"><RespondentCreate /></Guard>} />
       <Route path="/admin/forms/:id/builder" element={<Guard role="ADMIN"><Builder /></Guard>} />
       <Route path="/admin/forms/:id/responses" element={<Guard role="ADMIN"><Responses /></Guard>} />
       <Route path="/admin/forms/:id/responses/:sid" element={<Guard role="ADMIN"><Person /></Guard>} />

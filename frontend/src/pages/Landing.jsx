@@ -13,7 +13,7 @@ export default function Landing() {
   useEffect(() => { api.get('/public/forms/' + token).then((r) => setI(r.data)).catch(() => setE('This link is not valid.')); }, [token]);
 
   const start = async () => {
-    if (!user) { nav('/login?returnTo=' + encodeURIComponent('/f/' + token)); return; }
+    if (!user) { nav('/respondent/login?returnTo=' + encodeURIComponent('/f/' + token)); return; }
     try { nav('/fill/' + (await api.post(`/fill/${token}/start`)).data.submissionId); } catch (x) { setE(msg(x)); }
   };
   if (loading || (!i && !e)) return <div className="page muted">Loading</div>;

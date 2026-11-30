@@ -37,6 +37,7 @@ export function AdminBar({ id, active }) {
     <div className="topbar">
       <div className="brand">assay<i>.</i></div>
       <Link className={'topbar__tab' + (active === 'forms' ? ' is-active' : '')} to="/admin/forms">Forms</Link>
+      <Link className={'topbar__tab' + (active === 'respondents' ? ' is-active' : '')} to="/admin/respondents">Respondents</Link>
       {id && <Link className={'topbar__tab' + (active === 'builder' ? ' is-active' : '')} to={`/admin/forms/${id}/builder`}>Builder</Link>}
       {id && <Link className={'topbar__tab' + (active === 'responses' ? ' is-active' : '')} to={`/admin/forms/${id}/responses`}>Responses</Link>}
       <span className="spacer" />

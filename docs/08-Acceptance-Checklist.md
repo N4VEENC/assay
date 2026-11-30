@@ -22,7 +22,7 @@
 ## Phase 7: publish
 14. Publish with zero questions or a choice question with one option returns the 422 problems and the drawer shows them.
 15. Publishing returns a link; opening it logged out shows the landing page with the form title.
-16. Regenerate makes the old link say "This link is not valid". Expiry in the past is rejected; after the real expiry the landing page says the form closed.
+16. Regenerate makes the old link say "This link is not valid". Expiry in the past is rejected; after the real expiry the landing page says the form closed. Unpublish shows a confirmation in the drawer, marks the link closed, and offers Publish to reopen.
 17. Editing a published form creates version + 1 as a draft; existing submissions stay on the old version.
 
 ## Phase 8: respondent
@@ -43,3 +43,6 @@
 27. Empty, loading and error states from docs/03 exist.
 28. No file outside `frontend/src/styles/design-system.css` defines colors, fonts or shadows; no native `<select>`; no card-like boxed panels.
 29. No dependency outside the stack lock in `AGENTS.md`. `./mvnw test` and `npm run build` pass.
+30. After respondent login without `returnTo`, My assessments shows only forms assigned to that account, unfinished rows appear before submitted rows, and Start / Continue / Edit response / View response follows form availability and edit settings. A respondent cannot list or start another account's assignment; assigned start is idempotent. Empty and loading states render.
+31. Public respondent registration is rejected. An admin can create a respondent and sees the temporary password once; valid first sign-in requires a new password before normal access, expired passwords are rejected, and admin regeneration revokes old refresh tokens.
+32. Admin and respondent login routes are distinct and role protected. The Publish picker searches respondent accounts, adds/removes selected users, preserves assignments, and rejects unknown or non-respondent emails.

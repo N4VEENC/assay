@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/auth")
 class AuthController {
   record Req(String name, String email, String password) {}
+  record FirstPassword(String password) {}
   final JdbcTemplate db; final PasswordEncoder pe; final JwtEncoder enc;
   final Map<String,Deque<Instant>> failures=new ConcurrentHashMap<>();
   @Value("${app.cookie-secure}") boolean secure;
@@ -34,12 +35,7 @@ class AuthController {
   @PostMapping("/register")
   @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.CREATED)
   Map<String, Object> register(@RequestBody Req r, HttpServletResponse res) {
-    if (r.name() == null || r.name().isBlank() || r.email() == null || r.email().isBlank() || r.password() == null || r.password().length() < 8)
-      throw Util.err(400, "Name, email and a password of at least 8 characters are required");
-    String e = r.email().trim().toLowerCase();
-    if (!db.queryForList("SELECT id FROM users WHERE email_normalized=?", e).isEmpty()) throw Util.err(409, "Email already registered");
-    long id = Util.insert(db, "INSERT INTO users(name,email,email_normalized,password_hash,role) VALUES(?,?,?,?,'RESPONDENT')", r.name().trim(), r.email().trim(), e, pe.encode(r.password()));
-    return session(id, res);
+    throw Util.err(403, "Respondent accounts are created by an admin");
   }
 
   @PostMapping("/login")
@@ -47,14 +43,34 @@ class AuthController {
     String key=(r.email()==null?"":r.email().trim().toLowerCase())+"|"+request.getRemoteAddr();
     Deque<Instant> attempts=failures.computeIfAbsent(key,k->new ConcurrentLinkedDeque<>());Instant cutoff=Instant.now().minus(Duration.ofMinutes(15));while(!attempts.isEmpty()&&attempts.peekFirst().isBefore(cutoff))attempts.pollFirst();
     if(attempts.size()>=5)throw Util.err(429,"Too many login attempts. Try again later.");
-    List<Map<String, Object>> rows = db.queryForList("SELECT id,password_hash,status FROM users WHERE email_normalized=?", r.email() == null ? "" : r.email().trim().toLowerCase());
+    List<Map<String, Object>> rows = db.queryForList("SELECT id,password_hash,status,must_change_password,temporary_password_expires_at FROM users WHERE email_normalized=?", r.email() == null ? "" : r.email().trim().toLowerCase());
     if (rows.isEmpty() || r.password() == null || !pe.matches(r.password(), (String) rows.get(0).get("password_hash")) || !"ACTIVE".equals(rows.get(0).get("status"))) { attempts.addLast(Instant.now());
       throw Util.err(401, "Invalid email or password");
     }
     attempts.clear();failures.remove(key);
     long id = ((Number) rows.get(0).get("id")).longValue();
+    if (truthy(rows.get(0).get("must_change_password"))) {
+      Timestamp expires = (Timestamp) rows.get(0).get("temporary_password_expires_at");
+      if (expires == null || !expires.toInstant().isAfter(Instant.now())) throw Util.err(401, "Temporary password expired. Contact your admin.");
+      return passwordChangeSession(id);
+    }
     db.update("UPDATE users SET last_login_at=? WHERE id=?", Timestamp.from(Instant.now()), id);
     return session(id, res);
+  }
+
+  @PostMapping("/password/first-change")
+  Map<String, Object> firstPasswordChange(@RequestBody FirstPassword body, Authentication authentication, HttpServletResponse res) {
+    if (body == null || body.password() == null || body.password().length() < 8) throw Util.err(400, "Password must be at least 8 characters");
+    if (!(authentication.getPrincipal() instanceof Jwt jwt) || !"PASSWORD_CHANGE".equals(jwt.getClaimAsString("purpose")))
+      throw Util.err(403, "Password change is not allowed");
+    long uid = Util.uid(authentication);
+    List<Map<String, Object>> users = db.queryForList("SELECT password_hash,must_change_password,temporary_password_expires_at FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", uid);
+    if (users.isEmpty() || !truthy(users.get(0).get("must_change_password"))) throw Util.err(401, "Password change session expired");
+    Timestamp expires = (Timestamp) users.get(0).get("temporary_password_expires_at");
+    if (expires == null || !expires.toInstant().isAfter(Instant.now())) throw Util.err(401, "Temporary password expired. Contact your admin.");
+    if (pe.matches(body.password(), (String) users.get(0).get("password_hash"))) throw Util.err(400, "Choose a password different from the temporary password");
+    db.update("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=? WHERE id=?", pe.encode(body.password()), Timestamp.from(Instant.now()), uid);
+    return session(uid, res);
   }
 
   @PostMapping("/refresh")
@@ -87,4 +103,15 @@ class AuthController {
     String token = enc.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), c)).getTokenValue();
     return Map.of("accessToken", token, "user", u);
   }
+
+  private Map<String, Object> passwordChangeSession(long uid) {
+    Map<String, Object> user = db.queryForMap("SELECT id,name,email,role FROM users WHERE id=?", uid);
+    Instant now = Instant.now();
+    JwtClaimsSet claims = JwtClaimsSet.builder().subject(String.valueOf(uid)).claim("role", "PASSWORD_CHANGE")
+        .claim("purpose", "PASSWORD_CHANGE").issuedAt(now).expiresAt(now.plus(Duration.ofMinutes(10))).build();
+    String token = enc.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+    return Map.of("mustChangePassword", true, "passwordChangeToken", token, "user", user);
+  }
+
+  private boolean truthy(Object value) { return Boolean.TRUE.equals(value) || value instanceof Number n && n.intValue() != 0; }
 }

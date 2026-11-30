@@ -3,43 +3,62 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { msg } from '../api';
 import { home, useAuth } from '../auth.jsx';
 
-export default function Login({ mode }) {
-  const reg = mode === 'register';
-  const { login, register } = useAuth();
+export default function Login({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const { login } = useAuth();
   const nav = useNavigate();
-  const [q] = useSearchParams();
-  const [f, setF] = useState({ name: '', email: '', password: '' });
-  const [err, setErr] = useState('');
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const submit = async (e) => {
-    e.preventDefault(); setErr('');
+  const [query] = useSearchParams();
+  const [form, setForm] = useState({ email: '', password: '' });
+  const [error, setError] = useState('');
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setError('');
     try {
-      const u = reg ? await register(f.name, f.email, f.password) : await login(f.email, f.password);
-      nav(q.get('returnTo') || home(u), { replace: true });
-    } catch (x) { setErr(msg(x)); }
+      const account = await login(form.email, form.password);
+      if (account.mustChangePassword) {
+        const returnTo = query.get('returnTo');
+        nav('/respondent/first-password' + (returnTo ? '?returnTo=' + encodeURIComponent(returnTo) : ''), { replace: true });
+        return;
+      }
+      if (account.role !== role) {
+        nav(home(account), { replace: true });
+        return;
+      }
+      const requested = query.get('returnTo');
+      const isWrongPortal = requested?.startsWith('/admin/') && role !== 'ADMIN';
+      nav(!isWrongPortal && requested ? requested : home(account), {
+        replace: true,
+        state: role === 'RESPONDENT' ? { loginSuccess: true } : undefined
+      });
+    } catch (cause) {
+      setError(msg(cause));
+    }
   };
-  const to = (p) => p + (q.get('returnTo') ? '?returnTo=' + encodeURIComponent(q.get('returnTo')) : '');
+
   return (
     <div className="auth-layout">
       <div>
         <div className="brand">assay<i>.</i></div>
-        <h1>Build and review<br />assessments.</h1>
-        <span className="eyebrow">Assay admin</span>
+        <h1>{isAdmin ? <>Build and review<br />assessments.</> : <>Answer your<br />assessments.</>}</h1>
+        <span className="eyebrow">{isAdmin ? 'Assay admin' : 'Assay respondent'}</span>
       </div>
       <div>
-        <span className="eyebrow">{reg ? 'Create account' : 'Sign in'}</span>
+        <span className="eyebrow">{isAdmin ? 'Admin sign in' : 'Respondent sign in'}</span>
         <form className="auth-box" onSubmit={submit}>
-          <h2 className="h2">{reg ? 'Create your account' : 'Welcome back'}</h2>
-          {reg && <><label className="field-label">Name</label><input value={f.name} onChange={set('name')} /></>}
-          <label className="field-label">Email</label><input type="email" value={f.email} onChange={set('email')} />
-          <label className="field-label">Password</label><input type="password" value={f.password} onChange={set('password')} />
-          <div className="error-text login-error">{err}</div>
-          <button className="btn-solid login-submit">{reg ? 'Create account →' : 'Sign in →'}</button>
-          <p className="login-footer">
-            {reg ? <Link className="link-btn" to={to('/login')}>I have an account</Link> : <Link className="link-btn" to={to('/register')}>Create a respondent account</Link>}
+          <h2 className="h2">Welcome back</h2>
+          <label className="field-label">Email</label>
+          <input type="email" autoComplete="username" value={form.email} onChange={set('email')} required />
+          <label className="field-label">Password</label>
+          <input type="password" autoComplete="current-password" value={form.password} onChange={set('password')} required />
+          <div className="error-text login-error">{error}</div>
+          <button className="btn-solid login-submit">Sign in →</button>
+          <p className="login-footer">{isAdmin
+            ? <Link className="link-btn" to="/respondent/login">Respondent sign in</Link>
+            : <span className="muted">Your account must be created by an admin.</span>}
           </p>
         </form>
-        <span />
       </div>
     </div>
   );

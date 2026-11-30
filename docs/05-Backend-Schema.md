@@ -5,7 +5,7 @@ SQL: `db/schema.sql` (13 tables). Hierarchy: **Form -> Version -> Section -> Dim
 ## Tables
 | Table | Purpose |
 |---|---|
-| users | Admins and respondents (email, password_hash, role ADMIN or RESPONDENT) |
+| users | Admins and respondents (email, BCrypt password, role, temporary-password first-login flag and expiry) |
 | refresh_tokens | Hashed rotating refresh tokens |
 | forms | One per form: title, status, share_token, link_status, published_version_id |
 | form_versions | DRAFT / PUBLISHED / ARCHIVED snapshots with opens_at, expires_at, settings_json |
@@ -25,7 +25,7 @@ forms 1-N form_versions; form_versions 1-N sections 1-N dimensions; questions be
 ## Roles and access rules
 | Action | ADMIN | RESPONDENT | Public |
 |---|---|---|---|
-| Register | | yes (own account) | |
+| Create respondent account | yes (admin-created only) | no | |
 | Login, refresh, logout | yes | yes | |
 | Create, edit, import, publish, delete forms | yes | no | |
 | See forms table, responses, analytics, exports | yes | no | |
@@ -41,7 +41,7 @@ Stored: `DRAFT` (new or being edited, never saved), `SAVED` (admin pressed Save 
 Assigned = rows in form_assignments (if none, show "open"). Responded = submissions of the form (any status). Not responded = assigned - responded. Submitted = submissions with SUBMITTED. Not submitted = assigned - submitted. Completion = submitted / assigned; for open forms with no assignments show submitted count only.
 
 ## Endpoints
-Auth: `POST /api/auth/register`, `/login`, `/refresh`, `/logout`, `GET /api/auth/me`.
+Auth: `POST /api/auth/login`, `/password/first-change`, `/refresh`, `/logout`, `GET /api/auth/me`. Public self-registration is disabled. Admin respondent account endpoints are under `/api/admin/respondents`.
 
 Admin forms: `GET /api/forms/overview`, `POST /api/forms` (blank), `POST /api/forms/import` (multipart: title + file), `GET/PUT/DELETE /api/forms/{id}`, `GET /api/forms/{id}/builder` (full tree of the draft), `POST /api/forms/{id}/save-draft`.
 

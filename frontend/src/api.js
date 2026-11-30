@@ -5,8 +5,8 @@ export const setToken = (t) => { token = t; };
 export const msg = (e) => e?.response?.data?.message || 'Something went wrong';
 
 api.interceptors.request.use((c) => {
-  const isAuth = c.url.startsWith('/auth/') && c.url !== '/auth/me';
-  if (token && !isAuth) c.headers.Authorization = 'Bearer ' + token;
+  const publicAuth = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'].includes(c.url);
+  if (token && !publicAuth) c.headers.Authorization = 'Bearer ' + token;
   return c;
 });
 

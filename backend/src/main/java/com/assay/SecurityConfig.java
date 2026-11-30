@@ -47,9 +47,12 @@ class SecurityConfig {
     h.csrf(c -> c.disable())
      .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
      .authorizeHttpRequests(a -> a
+        .requestMatchers("/api/auth/password/first-change").hasRole("PASSWORD_CHANGE")
         .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/logout", "/api/public/**", "/api/health", "/error").permitAll()
+        .requestMatchers("/api/admin/**").hasRole("ADMIN")
         .requestMatchers("/api/forms/**").hasRole("ADMIN")
         .requestMatchers("/api/sections/**", "/api/dimensions/**", "/api/questions/**").hasRole("ADMIN")
+        .requestMatchers("/api/respondent/**").hasRole("RESPONDENT")
         .requestMatchers("/api/fill/**", "/api/submissions/**").hasRole("RESPONDENT")
         .anyRequest().authenticated())
      .exceptionHandling(e->e.authenticationEntryPoint(entry).accessDeniedHandler(denied))

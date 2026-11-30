@@ -35,6 +35,14 @@ cmd /c "mysql -u root -p assay < db\schema.sql"
 
 Enter `password@1234` when prompted. If you created the database in Workbench, open `db/schema.sql`, select `assay`, and run the file once.
 
+If the `assay` database already exists, apply the respondent temporary-password migration once:
+
+```powershell
+cmd /c "mysql -u root -p assay < db\migrations\20261201_respondent_temporary_password.sql"
+```
+
+This adds the first-login password-change flag and temporary-password expiry columns.
+
 ## 2. Start the backend
 
 Open a terminal in the project folder:
@@ -71,12 +79,13 @@ Open the local address printed by Vite, usually `http://localhost:5173`.
 
 ## 4. Try the app
 
-1. Sign in as `admin@assay.local` with `Admin@12345`.
-2. Choose **+ New form**. Import `sample/QE_Assessment_PreRead_Questionnaire_App_Leads.csv` or create a blank form.
-3. In the builder, edit sections, dimensions, and questions. Save the draft.
-4. Publish and copy the form link.
-5. Open that link in a private browser window. Register a respondent account, answer questions, and submit.
-6. Return to the admin window and open Responses.
+1. Sign in at `/admin/login` as `admin@assay.local` with `Admin@12345`.
+2. Open **Respondents** and create an account. Copy the temporary password and share it with the respondent.
+3. Choose **+ New form**. Import `sample/QE_Assessment_PreRead_Questionnaire_App_Leads.csv` or create a blank form.
+4. In the builder, edit sections, dimensions, and questions. Save the draft.
+5. In the Publish drawer, search and select respondent accounts, then publish.
+6. The respondent signs in at `/respondent/login`, sets a new password, opens **My assessments**, answers the assigned form, and submits.
+7. Return to the admin window and open Responses.
 
 ## 5. Useful checks
 
