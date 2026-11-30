@@ -1,12 +1,12 @@
 server:
-  port: 8080
+  port: 8081
   error:
     include-message: always
 spring:
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/assay?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
     username: ${DB_USER:root}
-    password: ${DB_PASSWORD:password@1234}
+    password: ${DB_PASSWORD:pass@word1}
   servlet:
     multipart:
       max-file-size: 5MB

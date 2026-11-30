@@ -37,6 +37,7 @@
 24. With two submitted respondents, the Respondents table, per-person view, By question expansion and Scores all match the database.
 25. The dot on a score row sits at `(score - 1) / 3`; target line at `(target - 1) / 3`; colors follow the rule in docs/07.
 26. Wide, long and per-person CSVs open in Excel with correct accents, quoting and a leading `'` on cells beginning with `=`.
+   - An autosaved draft appears as In progress with a null score and becomes Incomplete at expiry. Direct detail and per-person export requests return 404 while it is a draft. By question, Scores, and both bulk exports include submitted responses only.
 
 ## Phase 10 and final
 27. Empty, loading and error states from docs/03 exist.

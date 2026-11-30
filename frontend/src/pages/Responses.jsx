@@ -28,13 +28,13 @@ export function Responses() {
             {!d && <tr><td className="muted" colSpan="6">Loading</td></tr>}
             {d&&respondentRows.length === 0 && <tr><td className="muted" colSpan="6">No responses for this version.</td></tr>}
             {respondentRows.map((r) => (
-              <tr key={r.submissionId} className="is-click" onClick={() => nav(`/admin/forms/${id}/responses/${r.submissionId}`)}>
+              <tr key={r.submissionId} className={r.status === 'SUBMITTED' ? 'is-click' : undefined} onClick={r.status === 'SUBMITTED' ? () => nav(`/admin/forms/${id}/responses/${r.submissionId}`) : undefined}>
                 <td><b>{r.name}</b><br /><span className="muted mono">{r.email} · v{r.versionNo}</span></td>
-                <td><i className={'status-dot' + (r.status === 'SUBMITTED' ? ' status-dot--ok' : '')} />{r.status === 'SUBMITTED' ? 'Submitted' : 'Draft'}</td>
+                <td><i className={'status-dot' + (r.status === 'SUBMITTED' ? ' status-dot--ok' : '')} />{r.status === 'SUBMITTED' ? 'Submitted' : r.displayStatus === 'INCOMPLETE' ? 'Incomplete' : 'In progress'}</td>
                 <td className="num">{r.answeredCount}/{r.totalCount} · {r.progressPct}%<div className="line-bar"><span className="line-bar__fill" style={{ width: r.progressPct + '%' }} /></div></td>
                 <td className="num">{r.score ?? '—'}</td>
                 <td className="num">{fmt(r.submittedAt)}</td>
-                <td className="link-btn">View →</td>
+                <td className="link-btn">{r.status === 'SUBMITTED' ? 'View →' : null}</td>
               </tr>
             ))}
           </tbody>

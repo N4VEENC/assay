@@ -1,5 +1,10 @@
 @echo off
 setlocal
+if not defined JAVA_HOME (
+  for /f "tokens=2,*" %%A in ('reg query HKCU\Environment /v JAVA_HOME 2^>nul') do (
+    if "%%A"=="REG_SZ" if exist "%%B\bin\javac.exe" set "JAVA_HOME=%%B"
+  )
+)
 set "MAVEN_VERSION=3.9.9"
 set "MAVEN_HOME=%USERPROFILE%\.m2\wrapper\dists\apache-maven-%MAVEN_VERSION%-bin\apache-maven-%MAVEN_VERSION%"
 set "MAVEN_ARCHIVE=%TEMP%\apache-maven-%MAVEN_VERSION%-bin.zip"
