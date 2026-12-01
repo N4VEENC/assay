@@ -27,7 +27,10 @@ class FormController {
       + "COALESCE(pv.version_no,dv.version_no,1) AS versionNo,pv.expires_at AS expiresAt,pv.opens_at AS opensAt,"
       + "(SELECT COUNT(*) FROM submissions s WHERE s.form_id=f.id) AS responded,"
       + "(SELECT COUNT(*) FROM submissions s WHERE s.form_id=f.id AND s.status='SUBMITTED') AS submitted,"
-      + "(SELECT COUNT(*) FROM form_assignments a WHERE a.form_id=f.id) AS assignedCount "
+      + "(SELECT COUNT(*) FROM form_assignments a WHERE a.form_id=f.id) AS assignedCount,"
+      + "(SELECT COUNT(*) FROM questions q WHERE q.version_id=COALESCE(pv.id,dv.id)) AS questionCount,"
+      + "(SELECT COUNT(*) FROM sections sec WHERE sec.version_id=COALESCE(pv.id,dv.id)) AS sectionCount,"
+      + "(SELECT MAX(s.last_saved_at) FROM submissions s WHERE s.form_id=f.id) AS lastActivityAt "
       + "FROM forms f LEFT JOIN form_versions pv ON pv.id=f.published_version_id LEFT JOIN form_versions dv ON dv.form_id=f.id AND dv.status='DRAFT' "
       + "WHERE f.owner_id=? AND f.deleted_at IS NULL" + (id == null ? "" : " AND f.id=?") + " ORDER BY f.created_at DESC";
     List<Map<String, Object>> list = id == null ? db.queryForList(sql, owner) : db.queryForList(sql, owner, id);

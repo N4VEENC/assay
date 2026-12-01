@@ -8,7 +8,7 @@
 5. Using an old refresh cookie after rotation returns 401.
 
 ## Phase 4 to 5: forms table and import
-6. The forms table has every column in docs/04 and the XL "+ New form" button; no extra text on the page.
+6. The forms table matches docs/04, shows question and section counts for the displayed version, shows opening dates for scheduled forms and last response activity, uses the title to open Builder or Responses, and has no separate Open, not-responded, not-submitted or completion columns. Each Respondents cell identifies its audience and labels the submitted, in-progress and not-started counts; unrestricted links omit the unknowable not-started count.
 7. Importing `sample/QE_Assessment_PreRead_Questionnaire_App_Leads.csv` gives 11 sections, 23 dimensions, 72 questions, 53 mandatory, 18 questions with options scored 1 to 4, and "Don't know" flagged `isNa`.
 8. A file with a duplicate Q_ID, a missing column, an unknown type and an empty question returns all four errors with rows and columns and saves nothing.
 9. A file with semicolons, a BOM and quoted commas imports correctly.
@@ -46,3 +46,4 @@
 30. After respondent login without `returnTo`, My assessments shows only forms assigned to that account, unfinished rows appear before submitted rows, and Start / Continue / Edit response / View response follows form availability and edit settings. A respondent cannot list or start another account's assignment; assigned start is idempotent. Empty and loading states render.
 31. Public respondent registration is rejected. An admin can create a respondent and sees the temporary password once; valid first sign-in requires a new password before normal access, expired passwords are rejected, and admin regeneration revokes old refresh tokens.
 32. Admin and respondent login routes are distinct and role protected. The Publish picker searches respondent accounts, adds/removes selected users, preserves assignments, and rejects unknown or non-respondent emails.
+33. At 1366×768, 1280×800 and 1024×768, the main admin and respondent screens keep aligned page gutters and readable type; Builder and respondent panes stack before becoming cramped; tables fit at laptop widths and only scroll horizontally on narrow mobile screens.

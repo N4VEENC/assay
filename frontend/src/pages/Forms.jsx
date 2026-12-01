@@ -34,28 +34,38 @@ export default function Forms() {
       <div className="page">
         <div className="toolbar toolbar--end"><button className="btn-solid btn-solid--xl" onClick={() => setDrawer(true)}>+ New form</button></div>
         <div className="table-wrap">
-          <table className="table">
-            <thead><tr><th>Form</th><th>Status</th><th>Assigned</th><th>Responded</th><th>Not responded</th><th>Submitted</th><th>Not submitted</th><th>Completion</th><th>Created</th><th>Expires</th><th></th></tr></thead>
+          <table className="table forms-table">
+            <thead><tr>
+              <th>Form</th><th>Status</th><th>Questions</th>
+              <th>Respondents</th>
+              <th>Last activity</th><th>Expires</th>
+            </tr></thead>
             <tbody>
-              {rows === null && <tr><td className="muted" colSpan="11">Loading</td></tr>}
-              {rows?.length === 0 && <tr><td className="muted" colSpan="11">No forms yet.</td></tr>}
+              {rows === null && <tr><td className="muted" colSpan="6">Loading</td></tr>}
+              {rows?.length === 0 && <tr><td className="muted" colSpan="6">No forms yet.</td></tr>}
               {rows?.map((f) => {
-                const a = f.assigned, r = f.responded, s = f.submitted, has = a != null;
-                const den = has ? a : r;
-                const pct = den ? Math.round((s / den) * 100) : 0;
+                const assigned = f.assigned;
+                const submitted = Number(f.submitted) || 0;
+                const responded = Number(f.responded) || 0;
+                const total = assigned ?? responded;
+                const inProgress = Math.max(0, responded - submitted);
+                const notStarted = assigned == null ? null : Math.max(0, assigned - responded);
+                const destination = responded > 0 ? 'responses' : 'builder';
                 return (
                   <tr key={f.id}>
-                    <td><b>{f.title}</b><br /><span className="muted mono">v{f.versionNo}</span></td>
-                    <td><i className={'status-dot' + (DOT[f.displayStatus] ? ' status-dot--' + DOT[f.displayStatus] : '')} />{f.displayStatus}</td>
-                    <td className="num">{has ? a : 'open'}</td>
-                    <td className="num">{has ? `${r} / ${a}` : r}{den > 0 && <div className="line-bar"><span className="line-bar__fill" style={{ width: (r / den) * 100 + '%' }} /></div>}</td>
-                    <td className="num">{has ? <><i className={'status-dot status-dot--' + (a - r ? 'bad' : 'ok')} />{a - r}</> : '—'}</td>
-                    <td className="num">{den > 0 ? <><div className="meter">{Array.from({ length: 10 }, (_, i) => <i key={i} className={'meter__tick' + (i < Math.round((s / den) * 10) ? ' is-on' : '')} />)}</div>{s}{has ? ` / ${a}` : ''}</> : '—'}</td>
-                    <td className="num">{has ? a - s : '—'}</td>
-                    <td className="num">{den > 0 ? pct + '%' : '—'}{den > 0 && <div className="stack-bar"><span className="stack-bar__seg stack-bar__seg--ok" style={{ width: (s / den) * 100 + '%' }} /><span className="stack-bar__seg stack-bar__seg--warn" style={{ width: ((r - s) / den) * 100 + '%' }} /></div>}</td>
-                    <td className="num">{fmt(f.createdAt)}</td>
+                    <td><button className="form-name-link" onClick={() => nav(`/admin/forms/${f.id}/${destination}`)}>{f.title}</button><br /><span className="muted mono">v{f.versionNo}</span></td>
+                    <td><i className={'status-dot' + (DOT[f.displayStatus] ? ' status-dot--' + DOT[f.displayStatus] : '')} />{f.displayStatus}{f.displayStatus === 'PUBLISHED' && f.opensAt && <span className="forms-cell-detail mono">Opens {fmt(f.opensAt)}</span>}</td>
+                    <td className="num forms-question-count">{f.questionCount ?? 0}<span className="forms-cell-detail">{f.sectionCount ?? 0} sections</span></td>
+                    <td className="forms-progress-cell">
+                      <span className="forms-audience">{assigned == null ? 'Anyone with the link' : `${assigned} assigned`}</span>
+                      {total > 0 ? <div className="forms-progress-summary" role="group" aria-label={`${submitted} submitted, ${inProgress} in progress${notStarted == null ? '' : `, ${notStarted} not started`}`}>
+                        <span><b>{submitted}</b> submitted</span><i>·</i>
+                        <span><b>{inProgress}</b> in progress</span>
+                        {notStarted != null && <><i>·</i><span><b>{notStarted}</b> not started</span></>}
+                      </div> : <span className="muted">No responses yet</span>}
+                    </td>
+                    <td className="num">{fmt(f.lastActivityAt)}</td>
                     <td className="num">{fmt(f.expiresAt)}</td>
-                    <td><button className="link-btn" onClick={() => nav(`/admin/forms/${f.id}/${r > 0 ? 'responses' : 'builder'}`)}>Open →</button></td>
                   </tr>
                 );
               })}

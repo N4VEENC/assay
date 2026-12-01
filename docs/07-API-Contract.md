@@ -25,8 +25,8 @@ Backend DTO fields and frontend usage must match these names exactly (camelCase)
 
 ## Forms
 `GET /forms/overview` -> array of
-`{ "id","title","versionNo","storedStatus","displayStatus","assigned":null|int,"responded":int,"submitted":int,"createdAt","expiresAt":null|ts }`.
-`versionNo` is the published version number if any, else the draft's. `assigned` is `null` when the form has no assignments. Not responded, not submitted and completion are computed in the frontend from these numbers.
+`{ "id","title","versionNo","storedStatus","displayStatus","assigned":null|int,"responded":int,"submitted":int,"questionCount":int,"sectionCount":int,"createdAt","lastActivityAt":null|ts,"opensAt":null|ts,"expiresAt":null|ts }`.
+`versionNo` is the published version number if any, else the draft's. `questionCount` and `sectionCount` count items in that displayed version. `lastActivityAt` is the latest response save time, or `null` when no respondent has started. `assigned` is `null` when the form has no assignments. Progress states are computed in the frontend: submitted, in progress (responded minus submitted), and not started (assigned minus responded; unavailable for unrestricted links).
 `POST /forms` `{ "title","description" }` -> 201 `{ "id" }` (creates the form, draft version 1, no sections).
 `POST /forms/import` multipart (`title`, `file`) -> 201 `{ "id","sections":11,"dimensions":23,"questions":72 }`. On bad file -> 422 `{ "status":422,"message":"Import failed","fieldErrors":[],"importErrors":[ { "row":5,"column":"Response_Type","message":"Unknown type 'Foo'" } ] }` (row = line number in the file, header is row 1). The sample has separate `Evidence` and `Other` dimensions in section K.
 `PUT /forms/{id}` `{ "title","description" }` -> 200 `{ "id","title","description" }`. `DELETE /forms/{id}` -> 204 (soft delete).
