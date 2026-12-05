@@ -38,8 +38,9 @@ export default function Fill() {
     dirty.current = {}; busy.current = true;
     try {
       const r = await api.put(`/submissions/${id}/answers`, { answers: batch }, { headers: { 'If-Match': String(rv.current) } });
-      rv.current = r.data.rowVersion; setSaved('Draft saved');
+      rv.current = r.data.rowVersion; setSaved(Object.keys(dirty.current).length ? 'Saving' : 'Draft saved');
     } catch (e) {
+      setSaved('Save failed');
       if (e.response?.status === 409) { toast('Updated elsewhere. Reloaded.'); await load(); } else { toast(msg(e)); await load(); }
     }
     busy.current = false;
@@ -112,7 +113,7 @@ export default function Fill() {
   const top = (
     <div className="topbar">
       <div className="brand">assay<i>.</i></div><Link className="topbar__tab" to="/">My assessments</Link><span className="spacer" />
-      <span className={'save-state'+(saved==='Saving'?' is-saving':'')} aria-live="polite"><i aria-hidden="true"/>{saved}</span><span className="eyebrow">{user?.name}</span>
+      <span className={'save-state'+(saved==='Saving'?' is-saving':saved==='Save failed'?' is-failed':'')} aria-live="polite"><i aria-hidden="true"/>{saved}</span><span className="eyebrow">{user?.name}</span>
       <button className="link-btn" onClick={logout}>Sign out</button>
     </div>
   );

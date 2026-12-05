@@ -9,9 +9,9 @@ export function Toast() {
     let t;
     const f = (e) => { setM(e.detail); clearTimeout(t); t = setTimeout(() => setM(''), 2200); };
     window.addEventListener('toast', f);
-    return () => window.removeEventListener('toast', f);
+    return () => { clearTimeout(t); window.removeEventListener('toast', f); };
   }, []);
-  return <div className={'toast' + (m ? ' is-visible' : '')}>{m}</div>;
+  return <div className={'toast' + (m ? ' is-visible' : '')} role="status" aria-atomic="true">{m}</div>;
 }
 
 export const Switch = ({ on, onClick }) => <button className={'switch' + (on ? ' is-on' : '')} onClick={onClick}><i /></button>;

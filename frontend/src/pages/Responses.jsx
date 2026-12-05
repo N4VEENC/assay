@@ -10,7 +10,7 @@ export function Responses() {
   const [tab,setTab]=useState('respondents'),[summary,setSummary]=useState(null),[scores,setScores]=useState(null),[section,setSection]=useState('all'),[sectionOptions,setSectionOptions]=useState([]),[expanded,setExpanded]=useState(null),[answers,setAnswers]=useState({}),[versionId,setVersionId]=useState(''),[respondentVersion,setRespondentVersion]=useState('all');
   useEffect(() => { api.get(`/forms/${id}/responses`).then((r) => {setD(r.data);setVersionId(String(r.data.currentVersionId));}).catch((e) => toast(msg(e))); }, [id]);
   useEffect(()=>{if(tab==='questions'&&versionId)api.get(`/forms/${id}/questions/summary`,{params:{versionId,...(section==='all'?{}:{sectionId:section})}}).then(r=>{setSummary(r.data);if(section==='all')setSectionOptions(Array.from(new Map(r.data.filter(q=>q.sectionId).map(q=>[String(q.sectionId),{value:String(q.sectionId),label:`${q.sectionCode ? q.sectionCode+' · ' : ''}${q.sectionName}`}])).values()));}).catch(e=>toast(msg(e)));if(tab==='scores'&&versionId)api.get(`/forms/${id}/scores`,{params:{versionId}}).then(r=>setScores(r.data)).catch(e=>toast(msg(e)));},[id,tab,section,versionId]);
-  const downloadAll=async(format)=>{try{const r=await api.get(`/forms/${id}/export`,{params:{format,...(format==='wide'&&versionId?{versionId}:{})},responseType:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(r.data);a.download=`form-${id}-responses-${format}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}catch(e){toast(msg(e));}};
+  const downloadAll=async(format)=>{try{const r=await api.get(`/forms/${id}/export`,{params:{format,...(format==='wide'&&versionId?{versionId}:{})},responseType:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(r.data);a.download=`form-${id}-responses-${format}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('CSV download started');}catch(e){toast(msg(e));}};
   const toggleQuestion=async(qid)=>{if(expanded===qid){setExpanded(null);return;}setExpanded(qid);if(!answers[qid])try{const r=await api.get(`/forms/${id}/questions/${qid}/answers`,{params:{versionId}});setAnswers(x=>({...x,[qid]:r.data}));}catch(e){toast(msg(e));}};
   const fileName=(format)=>downloadAll(format);
   const respondentRows=d?.respondents.filter(r=>respondentVersion==='all'||String(r.versionId)===respondentVersion)||[];
@@ -55,7 +55,7 @@ export function Person() {
   useEffect(() => { api.get(`/forms/${id}/submissions/${sid}`).then((r) => setD(r.data)).catch((e) => toast(msg(e))); }, [id, sid]);
   if (!d) return <><AdminBar id={id} active="responses" /><div className="page muted">Loading</div></>;
   const s = d.submission;
-  const download = async () => { try { const r=await api.get(`/forms/${id}/submissions/${sid}/export`,{responseType:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(r.data);a.download=s.name.toLowerCase().replace(/\s+/g,'-')+'-response.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000); } catch(e) { toast(msg(e)); } };
+  const download = async () => { try { const r=await api.get(`/forms/${id}/submissions/${sid}/export`,{responseType:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(r.data);a.download=s.name.toLowerCase().replace(/\s+/g,'-')+'-response.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('CSV download started'); } catch(e) { toast(msg(e)); } };
   return (
     <>
       <AdminBar id={id} active="responses" />

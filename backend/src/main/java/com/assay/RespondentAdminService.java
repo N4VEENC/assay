@@ -26,7 +26,8 @@ class RespondentAdminService {
   List<Map<String, Object>> list(String query) {
     String term = "%" + (query == null ? "" : query.trim().toLowerCase(Locale.ROOT)) + "%";
     return db.queryForList("SELECT id,name,email,must_change_password AS mustChangePassword,"
-        + "temporary_password_expires_at AS temporaryPasswordExpiresAt "
+        + "temporary_password_expires_at AS temporaryPasswordExpiresAt,activated_at AS activatedAt,"
+        + "created_at AS createdAt,last_login_at AS lastLoginAt "
         + "FROM users WHERE role='RESPONDENT' AND status='ACTIVE' AND (LOWER(name) LIKE ? OR email_normalized LIKE ?) "
         + "ORDER BY name,email", term, term);
   }
@@ -48,7 +49,7 @@ class RespondentAdminService {
     Map<String, Object> respondent = respondents.get(0);
     String password = Util.random(18);
     Timestamp expiresAt = expiry();
-    db.update("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=? WHERE id=?", passwords.encode(password), expiresAt, respondentId);
+    db.update("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL WHERE id=?", passwords.encode(password), expiresAt, respondentId);
     db.update("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", Timestamp.from(Instant.now()), respondentId);
     return temporaryPasswordResponse(respondentId, respondent.get("name"), respondent.get("email"), password, expiresAt);
   }

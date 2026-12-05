@@ -17,6 +17,7 @@ CREATE TABLE users (
   temporary_password_expires_at TIMESTAMP(6) NULL COMMENT 'expiry of an unused temporary password',
   created_at       TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   last_login_at    TIMESTAMP(6) NULL,
+  activated_at     TIMESTAMP(6) NULL COMMENT 'when the respondent last replaced a temporary password',
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email_normalized)
 ) ENGINE=InnoDB COMMENT='Admins and respondents who can log in';

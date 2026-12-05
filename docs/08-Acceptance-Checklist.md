@@ -18,6 +18,7 @@
 11. Changing a type to YES_NO creates Yes and No; to MULTI keeps options; to SHORT removes options. Every dropdown is the custom `.dd` with icons.
 12. Mandatory switch, clone (placed right after the original), delete and validation values persist.
 13. Dragging animates (rows slide, no jump) and only the handle starts a drag.
+   - Save question and Save draft show Saving while pending and confirm only after success. A failed save shows the error without a success message. Add, delete, and reorder show their result in the list.
 
 ## Phase 7: publish
 14. Publish with zero questions or a choice question with one option returns the 422 problems and the drawer shows them.
@@ -45,5 +46,9 @@
 29. No dependency outside the stack lock in `AGENTS.md`. `./mvnw test` and `npm run build` pass.
 30. After respondent login without `returnTo`, My assessments shows only forms assigned to that account, unfinished rows appear before submitted rows, and Start / Continue / Edit response / View response follows form availability and edit settings. A respondent cannot list or start another account's assignment; assigned start is idempotent. Empty and loading states render.
 31. Public respondent registration is rejected. An admin can create a respondent and sees the temporary password once; valid first sign-in requires a new password before normal access, expired passwords are rejected, and admin regeneration revokes old refresh tokens.
+   - Active respondents show Reset password. Accounts awaiting a password change show Generate temporary password. Both actions ask for confirmation and issue a temporary password that must be replaced at sign-in.
+   - The Respondents table shows the date and time below Active after the respondent sets their password. Signing in again keeps that date. Reset clears it until the next successful password change.
+   - Created appears beneath the email. Last sign-in appears beneath the account status and shows Never until the respondent first signs in.
+   - After creation, regeneration or reset, the matching row shows a masked temporary password with eye and copy controls and the expiry beneath it. Copy works while masked. Reload clears the credential controls. At narrow widths the table scrolls horizontally, Name stays pinned, and Scroll for more disappears at the right edge.
 32. Admin and respondent login routes are distinct and role protected. The Publish picker searches respondent accounts, adds/removes selected users, preserves assignments, and rejects unknown or non-respondent emails.
 33. At 1366×768, 1280×800 and 1024×768, the main admin and respondent screens keep aligned page gutters and readable type; Builder and respondent panes stack before becoming cramped; tables fit at laptop widths and only scroll horizontally on narrow mobile screens.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, DD, Switch, toast } from '../components.jsx';
@@ -18,30 +18,101 @@ export default function Builder() {
   const { id } = useParams();
   const [d,setD] = useState(null), [section,setSection] = useState(null), [question,setQuestion] = useState(null), [sideWidth,setSideWidth] = useState(310);
   const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null),[invitees,setInvitees]=useState([]),[respondents,setRespondents]=useState([]),[assignmentsLoaded,setAssignmentsLoaded]=useState(false);
-  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);setD(r.data);setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
+  const [savingQuestion, setSavingQuestion] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const savedTitle = useRef('');
+  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;setD(r.data);setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
   useEffect(()=>{load();},[id]);
-  const refreshRespondents=async()=>{try{const r=await api.get('/admin/respondents');setRespondents(r.data);setInvitees((current)=>current.map((person)=>r.data.find((user)=>user.email.toLowerCase()===person.email.toLowerCase())||person));}catch(e){toast(msg(e));}};
+  const refreshRespondents=async()=>{try{const r=await api.get('/admin/respondents');setRespondents(r.data);setInvitees((current)=>current.map((person)=>r.data.find((user)=>user.email.toLowerCase()===person.email.toLowerCase())||person));toast('Respondent list refreshed');}catch(e){toast(msg(e));}};
   const loadAssignments=async()=>{setAssignmentsLoaded(false);try{const [a,u]=await Promise.all([api.get(`/forms/${id}/assignments`),api.get('/admin/respondents')]);setRespondents(u.data);setInvitees(a.data.map((item)=>{const user=u.data.find(x=>x.email.toLowerCase()===item.email.toLowerCase());return user?{...user,registered:true}:{id:`legacy-${item.email}`,name:item.email,email:item.email,registered:item.registered};}));setAssignmentsLoaded(true);}catch(e){toast(msg(e));}};
   useEffect(()=>{if(drawer)loadAssignments();},[drawer,id]);
   const selected=d?.sections.find(s=>s.id===section);
-  const mutate=async(fn)=>{try{await fn();await load();}catch(e){toast(msg(e));}};
+  const mutate = async (request, successMessage) => {
+    try {
+      await request();
+      if (successMessage) toast(successMessage);
+      await load();
+    } catch (error) {
+      toast(msg(error));
+    }
+  };
+
+  const saveTitle = async () => {
+    const { title, description } = d.form;
+    if (title === savedTitle.current) return;
+    try {
+      await api.put(`/forms/${id}`, { title, description: description || '' });
+      savedTitle.current = title;
+      toast('Form title saved');
+    } catch (error) {
+      toast(msg(error));
+    }
+  };
   const updateLocal=(qid,patch)=>setD((old)=>({...old,sections:old.sections.map(s=>({...s,questions:s.questions.map(q=>q.id===qid?{...q,...patch}:q)}))}));
-  const saveQ=async(q)=>{const v=q.validation,kind=toValidation(v);if(kind==='date'){const min=v?.minDate,max=v?.maxDate;if(!min&&!max){toast('Set an earliest date, a latest date, or both.');return;}if(min&&max&&min>max){toast('Earliest date must be on or before latest date.');return;}}if(kind==='number'){const min=v?.min,max=v?.max;if(min==null&&max==null){toast('Set a minimum, a maximum, or both.');return;}if(min!=null&&max!=null&&Number(min)>Number(max)){toast('Minimum must be less than or equal to maximum.');return;}}if(kind==='minLength'||kind==='maxLength'){const value=kind==='minLength'?v?.minLength:v?.maxLength;if(value==null||!Number.isInteger(Number(value))||Number(value)<0){toast('Enter a whole number of 0 or more.');return;}}return mutate(()=>api.put(`/questions/${q.id}`,{dimensionId:q.dimensionId,text:q.text,type:q.type,helpText:q.helpText,mandatory:q.mandatory,validation:q.validation,config:q.config,options:q.options.map(({id,label,score,isNa})=>({id,label,score,isNa}))}));};
+  const saveQ = async (q) => {
+    const validation = q.validation;
+    const kind = toValidation(validation);
+    if (kind === 'date') {
+      const { minDate, maxDate } = validation;
+      if (!minDate && !maxDate) return toast('Set an earliest date, a latest date, or both.');
+      if (minDate && maxDate && minDate > maxDate) return toast('Earliest date must be on or before latest date.');
+    }
+    if (kind === 'number') {
+      const { min, max } = validation;
+      if (min == null && max == null) return toast('Set a minimum, a maximum, or both.');
+      if (min != null && max != null && Number(min) > Number(max)) return toast('Minimum must be less than or equal to maximum.');
+    }
+    if (kind === 'minLength' || kind === 'maxLength') {
+      const value = validation[kind];
+      if (value == null || !Number.isInteger(Number(value)) || Number(value) < 0) return toast('Enter a whole number of 0 or more.');
+    }
+    setSavingQuestion(true);
+    try {
+      const { data } = await api.put(`/questions/${q.id}`, {
+        dimensionId: q.dimensionId, text: q.text, type: q.type, helpText: q.helpText,
+        mandatory: q.mandatory, validation, config: q.config,
+        options: q.options.map(({ id, label, score, isNa }) => ({ id, label, score, isNa })),
+      });
+      setD(current => ({ ...current, sections: current.sections.map(section => ({
+        ...section,
+        questions: section.questions.map(item => item === q ? { ...item, ...data } : item),
+      })) }));
+      toast('Question saved');
+    } catch (error) {
+      toast(msg(error));
+    } finally {
+      setSavingQuestion(false);
+    }
+  };
   const addSection=()=>mutate(async()=>{const r=await api.post(`/forms/${id}/sections`,{name:'New section',code:''});setSection(r.data.id);});
   const addDim=()=>selected&&mutate(()=>api.post(`/sections/${selected.id}/dimensions`,{name:'New dimension'}));
   const addQuestion=()=>selected&&mutate(async()=>{const r=await api.post(`/sections/${selected.id}/questions`,{dimensionId:selected.dimensions[0]?.id??null,text:'New question',type:'SHORT',helpText:'',mandatory:false,validation:null,config:null,options:[]});setQuestion(r.data.id);});
   const beginResize=(e)=>{e.preventDefault();const start=e.clientX,width=sideWidth;document.body.classList.add('is-resizing');const move=(event)=>setSideWidth(Math.min(520,Math.max(230,width+event.clientX-start)));const end=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.body.classList.remove('is-resizing');};document.addEventListener('pointermove',move);document.addEventListener('pointerup',end,{once:true});};
-  const saveDraft=()=>mutate(()=>api.post(`/forms/${id}/save-draft`)).then(()=>toast('Draft saved'));
+  const saveDraft = async () => {
+    setSavingDraft(true);
+    try {
+      await mutate(() => api.post(`/forms/${id}/save-draft`), 'Draft saved');
+    } finally {
+      setSavingDraft(false);
+    }
+  };
   const saveAssignments=()=>api.put(`/forms/${id}/assignments`,{emails:invitees.map((person)=>person.email)});
   const saveInvitees=async()=>{try{await saveAssignments();toast('Respondents saved');await loadAssignments();}catch(e){toast(msg(e));}};
   const publish=async()=>{try{await saveAssignments();const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();await loadAssignments();}catch(e){toast(msg(e));}};
   const unpublish=async()=>{try{await api.post(`/forms/${id}/unpublish`);setD((old)=>old?{...old,form:{...old.form,storedStatus:'CLOSED',displayStatus:'CLOSED'}}:old);toast('Form unpublished. The share link is now closed.');await load();}catch(e){toast(msg(e));}};
   const reorder=async(type,parentId,items,from,to)=>{const group=`${type}-${parentId??'all'}`,before=new Map([...document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)].map(el=>[el.dataset.flipItem,el.getBoundingClientRect().top]));const next=[...items];const [x]=next.splice(from,1);next.splice(to,0,x);setD((old)=>({...old,sections:type==='SECTIONS'?next:old.sections.map(s=>s.id===parentId?{...s,[type==='DIMENSIONS'?'dimensions':'questions']:next}:s)}));requestAnimationFrame(()=>{for(const el of document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)){const delta=(before.get(el.dataset.flipItem)||el.getBoundingClientRect().top)-el.getBoundingClientRect().top;if(delta){el.style.transition='transform 0s';el.style.transform=`translateY(${delta}px)`;requestAnimationFrame(()=>{el.style.transition='transform 280ms var(--ease)';el.style.transform='';});}}});try{await api.put(`/forms/${id}/order`,{type,parentId,ids:next.map(x=>x.id)});await load();}catch(e){toast(msg(e));await load();}};
-  const copy=()=>{if(link)navigator.clipboard?.writeText(link).then(()=>toast('Link copied'));};
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('Link copied');
+    } catch {
+      toast('Could not copy link');
+    }
+  };
   if(!d)return <><AdminBar id={id} active="builder"/><div className="page muted">Loading</div></>;
   return <>
     <AdminBar id={id} active="builder"/>
-    <div className="toolbar builder-toolbar"><input className="builder-title" value={d.form.title} onChange={e=>setD({...d,form:{...d.form,title:e.target.value}})} onBlur={()=>api.put(`/forms/${id}`,{title:d.form.title,description:d.form.description||''}).catch(e=>toast(msg(e)))}/><span className="eyebrow">v{d.version.versionNo} · draft · {d.form.displayStatus}</span><span className="spacer"/><button className="link-btn" onClick={saveDraft}>Save draft</button><button className="btn-solid" onClick={()=>setDrawer(true)}>Publish</button></div>
+    <div className="toolbar builder-toolbar"><input className="builder-title" value={d.form.title} onChange={e=>setD({...d,form:{...d.form,title:e.target.value}})} onBlur={saveTitle}/><span className="eyebrow">v{d.version.versionNo} · draft · {d.form.displayStatus}</span><span className="spacer"/><button className="link-btn" disabled={savingDraft} onClick={saveDraft}>{savingDraft ? 'Saving?' : 'Save draft'}</button><button className="btn-solid" onClick={()=>setDrawer(true)}>Publish</button></div>
     <div className="builder" style={{'--builder-side-width':`${sideWidth}px`}}>
       <aside className="builder__side"><div className="side-head"><span className="eyebrow">Sections</span></div><div data-flip-group="SECTIONS-all">
         {d.sections.map((s,i)=><div key={s.id} data-flip-item={s.id} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(drag?.type==='SECTIONS')reorder('SECTIONS',null,d.sections,drag.index,i);setDrag(null);}} className={'side-item'+(s.id===section?' is-active':'')}>
@@ -52,10 +123,10 @@ export default function Builder() {
       </aside>
       <div className="builder-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={sideWidth} tabIndex={0} onPointerDown={beginResize} onDoubleClick={()=>setSideWidth(310)} onKeyDown={e=>{if(e.key==='ArrowLeft')setSideWidth(x=>Math.max(230,x-20));if(e.key==='ArrowRight')setSideWidth(x=>Math.min(520,x+20));if(e.key==='Home')setSideWidth(310);}}><span/></div>
       <main className="builder__main">{!selected?<p className="muted">Add a section to start.</p>:<>
-        <div className="builder-section-head"><div><span className="eyebrow">Section</span><input className="builder-section-name" defaultValue={selected.name} onBlur={e=>e.target.value!==selected.name&&mutate(()=>api.put(`/sections/${selected.id}`,{name:e.target.value,code:selected.code}))}/></div><button className="link-btn link-btn--danger" onClick={()=>confirm('Delete this section and its questions?')&&mutate(()=>api.delete(`/sections/${selected.id}`))}>Delete section</button></div>
+        <div className="builder-section-head"><div><span className="eyebrow">Section</span><input className="builder-section-name" defaultValue={selected.name} onBlur={e=>e.target.value!==selected.name&&mutate(()=>api.put(`/sections/${selected.id}`,{name:e.target.value,code:selected.code}), 'Section name saved')}/></div><button className="link-btn link-btn--danger" onClick={()=>confirm('Delete this section and its questions?')&&mutate(()=>api.delete(`/sections/${selected.id}`))}>Delete section</button></div>
         <div className="dimension-toolbar"><span className="eyebrow">Questions by dimension</span><button className="link-btn" onClick={addDim}>+ Add dimension</button></div>
         <div data-flip-group={`QUESTIONS-${selected.id}`}>{selected.dimensions.map((dim)=>({dim,questions:selected.questions.filter(q=>q.dimensionId===dim.id)})).map(({dim,questions:groupQuestions})=><section className="dimension-group" key={dim.id}>
-          <div className="dimension-group__head"><input className="dimension-group__name" aria-label="Dimension name" defaultValue={dim.name} onBlur={e=>e.target.value!==dim.name&&mutate(()=>api.put(`/dimensions/${dim.id}`,{name:e.target.value}))}/><span className="eyebrow">{groupQuestions.length} {groupQuestions.length===1?'question':'questions'}</span><button className="link-btn link-btn--danger dimension-delete" onClick={()=>confirm('Delete this dimension and its questions?')&&mutate(()=>api.delete(`/dimensions/${dim.id}`))}>Delete dimension</button></div>
+          <div className="dimension-group__head"><input className="dimension-group__name" aria-label="Dimension name" defaultValue={dim.name} onBlur={e=>e.target.value!==dim.name&&mutate(()=>api.put(`/dimensions/${dim.id}`,{name:e.target.value}), 'Dimension name saved')}/><span className="eyebrow">{groupQuestions.length} {groupQuestions.length===1?'question':'questions'}</span><button className="link-btn link-btn--danger dimension-delete" onClick={()=>confirm('Delete this dimension and its questions?')&&mutate(()=>api.delete(`/dimensions/${dim.id}`))}>Delete dimension</button></div>
           {groupQuestions.map((q)=>{const i=selected.questions.findIndex(x=>x.id===q.id);return <div key={q.id} data-flip-item={q.id} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(drag?.type==='QUESTIONS')reorder('QUESTIONS',selected.id,selected.questions,drag.index,i);setDrag(null);}}>
           <div className={'q-item__row'+(question===q.id?' is-open':'')}><span className="handle" draggable onDragStart={e=>{e.stopPropagation();setDrag({type:'QUESTIONS',id:q.id,index:i});e.dataTransfer.effectAllowed='move';}}>::</span><code className="q-item__id">{q.externalId||q.id}</code><button className="q-row-open" onClick={()=>setQuestion(question===q.id?null:q.id)}>{q.text}<br/><span className="muted">{selected.dimensions.find(x=>x.id===q.dimensionId)?.name}</span></button><span className="q-item__meta">{q.type.toLowerCase()}{q.mandatory&&<b> · req</b>}</span><span/></div>
           {question===q.id&&<div className="q-editor"><label className="field-label">Question</label><textarea rows="3" value={q.text} onChange={e=>updateLocal(q.id,{text:e.target.value})}/>
@@ -67,7 +138,7 @@ export default function Builder() {
             {toValidation(q.validation)==='date'&&<div className="field-grid validation-value-grid"><label><span className="field-label">Earliest date</span><input type="date" value={q.validation?.minDate||''} onChange={e=>updateLocal(q.id,{validation:{...q.validation,minDate:e.target.value||null}})}/></label><label><span className="field-label">Latest date</span><input type="date" value={q.validation?.maxDate||''} onChange={e=>updateLocal(q.id,{validation:{...q.validation,maxDate:e.target.value||null}})}/></label><small className="muted">Set at least one bound. Respondents must choose a date within the range.</small></div>}
             {choices.includes(q.type)&&<div className="options-editor"><span className="field-label">Options</span>{q.options.map((o,j)=><div className="option-row" key={o.id||j}><span>{j+1}</span><input value={o.label} onChange={e=>updateLocal(q.id,{options:q.options.map((x,k)=>k===j?{...x,label:e.target.value}:x)})}/><button className="link-btn link-btn--danger" onClick={()=>updateLocal(q.id,{options:q.options.filter((_,k)=>j!==k)})}>×</button></div>)}{!['YES_NO','LIKERT'].includes(q.type)&&<button className="link-btn" onClick={()=>updateLocal(q.id,{options:[...q.options,{label:'',score:null,isNa:false}]})}>+ Add option</button>}</div>}
             <label className="field-label">Evidence hint</label><input value={q.helpText||''} onChange={e=>updateLocal(q.id,{helpText:e.target.value})}/><div className="mandatory-control"><span><b>Mandatory question</b><small>Respondents must answer before submitting.</small></span><Switch on={q.mandatory} onClick={()=>updateLocal(q.id,{mandatory:!q.mandatory})}/></div>
-            <div className="question-editor-footer"><button className="btn-solid" onClick={()=>saveQ(q)}>Save question</button><div className="question-editor-footer__actions"><button className="link-btn" onClick={()=>mutate(()=>api.post(`/questions/${q.id}/clone`))}>Clone</button><button className="link-btn link-btn--danger" onClick={()=>confirm('Delete this question?')&&mutate(()=>api.delete(`/questions/${q.id}`))}>Delete</button><button className="link-btn" onClick={()=>setQuestion(null)}>Close</button></div></div>
+            <div className="question-editor-footer"><button className="btn-solid" disabled={savingQuestion} onClick={()=>saveQ(q)}>{savingQuestion ? 'Saving?' : 'Save question'}</button><div className="question-editor-footer__actions"><button className="link-btn" onClick={()=>mutate(()=>api.post(`/questions/${q.id}/clone`))}>Clone</button><button className="link-btn link-btn--danger" onClick={()=>confirm('Delete this question?')&&mutate(()=>api.delete(`/questions/${q.id}`))}>Delete</button><button className="link-btn" onClick={()=>setQuestion(null)}>Close</button></div></div>
           </div>}
         </div>})}
         </section>)}</div><button className="link-btn add-question" onClick={addQuestion}>+ Add question</button>
@@ -86,7 +157,7 @@ export default function Builder() {
         <div className="row drawer-assignment-actions"><button className="link-btn" onClick={refreshRespondents}>Refresh list</button><button className="link-btn" disabled={!assignmentsLoaded} onClick={saveInvitees}>Save respondents</button></div>
       </section>
       {link&&<section className="drawer-link-section"><label className="field-label" htmlFor="published-form-link">Link</label><div className="drawer-link-row"><input id="published-form-link" className="drawer-link-input" readOnly value={link}/><button className="link-btn" onClick={copy}>Copy</button></div>{d.form.displayStatus==='CLOSED'&&<p className="drawer-closed-status" role="status"><span className="status-dot status-dot--bad" aria-hidden="true"/>Form unpublished. This link is closed.</p>}</section>}
-      <div className="drawer-actions"><button className="btn-solid" disabled={!assignmentsLoaded} onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish'}</button>{link&&<div className="row drawer-secondary-actions">{d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);})}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a></div>}</div>
+      <div className="drawer-actions"><button className="btn-solid" disabled={!assignmentsLoaded} onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish'}</button>{link&&<div className="row drawer-secondary-actions">{d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);}, 'New link generated')}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a></div>}</div>
     </div></div>}
   </>;
 }

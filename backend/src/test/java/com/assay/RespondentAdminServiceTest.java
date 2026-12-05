@@ -67,7 +67,7 @@ class RespondentAdminServiceTest {
     when(db.queryForList("SELECT id,name,email FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", 41L))
         .thenReturn(List.of(Map.of("id", 41L, "name", "Ravi Patel", "email", "ravi@example.com")));
     when(passwords.encode(anyString())).thenReturn("new-bcrypt-hash");
-    when(db.update(eq("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=? WHERE id=?"),
+    when(db.update(eq("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL WHERE id=?"),
         eq("new-bcrypt-hash"), any(Timestamp.class), eq(41L))).thenReturn(1);
     when(db.update(eq("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL"), any(Timestamp.class), eq(41L))).thenReturn(1);
 
@@ -75,7 +75,7 @@ class RespondentAdminServiceTest {
 
     assertEquals("ravi@example.com", generated.get("email"));
     assertTrue(((String) generated.get("temporaryPassword")).length() >= 20);
-    verify(db).update(contains("must_change_password=TRUE"), eq("new-bcrypt-hash"), any(Timestamp.class), eq(41L));
+    verify(db).update(contains("activated_at=NULL"), eq("new-bcrypt-hash"), any(Timestamp.class), eq(41L));
     verify(db).update(contains("refresh_tokens SET revoked_at=?"), any(Timestamp.class), eq(41L));
   }
 }

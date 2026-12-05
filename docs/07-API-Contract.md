@@ -19,7 +19,7 @@ Backend DTO fields and frontend usage must match these names exactly (camelCase)
 `POST /auth/logout` -> 204 (revokes token, clears cookie). `GET /auth/me` -> `{ "id","name","email","role" }`.
 
 ## Admin respondent accounts
-`GET /admin/respondents?q=` (ADMIN) -> `[ { "id","name","email","mustChangePassword","temporaryPasswordExpiresAt":null|ts } ]`. Search matches respondent name or normalized email. Admin accounts are excluded.
+`GET /admin/respondents?q=` (ADMIN) -> `[ { "id","name","email","mustChangePassword","temporaryPasswordExpiresAt":null|ts,"activatedAt":null|ts,"createdAt":ts,"lastLoginAt":null|ts } ]`. Search matches respondent name or normalized email. Admin accounts are excluded. `activatedAt` records when the respondent replaced their temporary password. It clears on reset and is null for accounts whose activation predates tracking. `lastLoginAt` is null until the account first establishes a normal session.
 `POST /admin/respondents` `{ "name","email" }` -> 201 `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. The plaintext temporary password is returned only by this create response. 409 if the email already has an account.
 `POST /admin/respondents/{id}/temporary-password` -> `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. Replaces the password, requires a first-login change, and revokes refresh tokens. The plaintext is returned only once.
 

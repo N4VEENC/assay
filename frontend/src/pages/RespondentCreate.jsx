@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, fmt, toast } from '../components.jsx';
+import { transferRespondentCredential } from './Respondents.jsx';
 
 export default function RespondentCreate() {
   const [form, setForm] = useState({ name: '', email: '' });
@@ -60,7 +61,7 @@ export default function RespondentCreate() {
             </div>
             <div className="row respondent-create-success__actions">
               <button className="btn-solid" onClick={copy}>Copy password</button>
-              <Link className="link-btn" to="/admin/respondents">View respondent list</Link>
+              <Link className="link-btn" to="/admin/respondents" onClick={(event) => transferRespondentCredential(event, credential)}>View respondent list</Link>
               <button className="link-btn" onClick={() => setCredential(null)}>Add another</button>
             </div>
           </section>

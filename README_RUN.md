@@ -43,6 +43,12 @@ cmd /c "mysql -u root -p assay < db\migrations\20261201_respondent_temporary_pas
 
 This adds the first-login password-change flag and temporary-password expiry columns.
 
+For an existing database that lacks `users.activated_at`, apply the activation timestamp migration once:
+
+```powershell
+cmd /c "mysql -u root -p assay < db\migrations\20261204_respondent_activation.sql"
+```
+
 ## 2. Start the backend
 
 Open a terminal in the project folder:

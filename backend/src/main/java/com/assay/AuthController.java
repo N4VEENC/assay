@@ -69,7 +69,11 @@ class AuthController {
     Timestamp expires = (Timestamp) users.get(0).get("temporary_password_expires_at");
     if (expires == null || !expires.toInstant().isAfter(Instant.now())) throw Util.err(401, "Temporary password expired. Contact your admin.");
     if (pe.matches(body.password(), (String) users.get(0).get("password_hash"))) throw Util.err(400, "Choose a password different from the temporary password");
-    db.update("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=? WHERE id=?", pe.encode(body.password()), Timestamp.from(Instant.now()), uid);
+    Timestamp activatedAt = Timestamp.from(Instant.now());
+    int changed = db.update("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=?,activated_at=? "
+      + "WHERE id=? AND status='ACTIVE' AND must_change_password=TRUE AND password_hash=?",
+      pe.encode(body.password()), activatedAt, activatedAt, uid, users.get(0).get("password_hash"));
+    if (changed != 1) throw Util.err(401, "Password change session expired");
     return session(uid, res);
   }
 
