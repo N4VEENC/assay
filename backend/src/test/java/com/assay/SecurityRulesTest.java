@@ -1,5 +1,8 @@
 package com.assay;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -7,12 +10,17 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -20,10 +28,15 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(controllers = {AssayApplication.class, AuthController.class, FormController.class, ResponseController.class, RespondentController.class, RespondentAdminController.class})
+@WebMvcTest(controllers = {AssayApplication.class, AuthController.class, FormController.class, BuilderController.class, FillController.class, ResponseController.class, RespondentController.class, RespondentAdminController.class})
 @Import(SecurityConfig.class)
 class SecurityRulesTest {
   @Autowired MockMvc mvc;
@@ -60,6 +73,10 @@ class SecurityRulesTest {
 
   @Test void respondentAccountAdministrationRejectsRespondentsAndAnonymousUsers() throws Exception {
     mvc.perform(get("/api/admin/respondents")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/admin/respondents/2/temporary-password")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/admin/respondents/2/temporary-password")
+        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_RESPONDENT"))))
+        .andExpect(status().isForbidden());
     mvc.perform(get("/api/admin/respondents").with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT"))))
       .andExpect(status().isForbidden());
     mvc.perform(post("/api/admin/respondents").contentType("application/json").content("{\"name\":\"Ravi\",\"email\":\"ravi@example.com\"}")
@@ -102,7 +119,7 @@ class SecurityRulesTest {
   }
 
   @Test void adminCannotOpenOrDownloadAnUnsubmittedResponse() throws Exception {
-    when(db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=? AND deleted_at IS NULL", 10L, 1L))
+    when(db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=?", 10L, 1L))
       .thenReturn(List.of(Map.of("id", 10L)));
     for (String suffix : List.of("", "/export")) {
       mvc.perform(get("/api/forms/10/submissions/20" + suffix)
@@ -111,5 +128,88 @@ class SecurityRulesTest {
     }
     verify(db).queryForList(contains("s.id=? AND s.form_id=? AND s.status='SUBMITTED'"), eq(20L), eq(10L));
     verify(db).queryForList(contains("sub.id=? AND sub.form_id=? AND sub.status='SUBMITTED'"), eq(20L), eq(10L));
+  }
+
+  @Test void archiveAndRestoreRequireFormOwnership() throws Exception {
+    var owner = jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    var other = jwt().jwt(j -> j.subject("2")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    when(db.update(contains("deleted_at=?,status='CLOSED' WHERE id=? AND owner_id=?"), any(Timestamp.class), eq(10L), eq(1L))).thenReturn(1);
+    when(db.update(contains("deleted_at=NULL,status='CLOSED' WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL"), eq(10L), eq(1L))).thenReturn(1);
+    mvc.perform(delete("/api/forms/10").with(other)).andExpect(status().isNotFound());
+    mvc.perform(post("/api/forms/10/restore").with(other)).andExpect(status().isNotFound());
+    mvc.perform(delete("/api/forms/10").with(owner)).andExpect(status().isNoContent());
+    mvc.perform(post("/api/forms/10/restore").with(owner)).andExpect(status().isNoContent());
+  }
+
+  @Test void respondentCannotChangeAccountStatus() throws Exception {
+    mvc.perform(put("/api/admin/respondents/2/status").contentType("application/json").content("{\"status\":\"DISABLED\"}")
+        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_RESPONDENT"))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test void formsOverviewOnlyOffersUsableShareLinks() throws Exception {
+    var open = new HashMap<String, Object>(Map.of("id", 10L, "storedStatus", "PUBLISHED", "assignedCount", 0L, "copyToken", "open-link"));
+    var closed = new HashMap<String, Object>(Map.of("id", 11L, "storedStatus", "CLOSED", "assignedCount", 0L, "copyToken", "closed-link"));
+    var expired = new HashMap<String, Object>(Map.of("id", 12L, "storedStatus", "PUBLISHED", "assignedCount", 0L,
+        "copyToken", "expired-link", "expiresAt", Timestamp.from(Instant.now().minusSeconds(60))));
+    when(db.queryForList(contains("f.owner_id=? AND f.deleted_at IS NULL"), eq(1L))).thenReturn(List.of(open, closed, expired));
+
+    mvc.perform(get("/api/forms/overview").with(jwt().jwt(j -> j.subject("1"))
+        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].link").value(org.hamcrest.Matchers.endsWith("/f/open-link")))
+        .andExpect(jsonPath("$[1].link").doesNotExist())
+        .andExpect(jsonPath("$[2].link").doesNotExist());
+  }
+
+  @Test void savingQuestionUpdatesItsFormsActivity() throws Exception {
+    when(db.queryForList(contains("q.*,f.id AS formId"), eq(20L), eq(1L)))
+        .thenReturn(List.of(Map.of("formId", 10L, "section_id", 30L, "sort_order", 1)));
+    when(db.queryForList("SELECT id FROM dimensions WHERE id=? AND section_id=?", 40L, 30L))
+        .thenReturn(List.of(Map.of("id", 40L)));
+
+    mvc.perform(put("/api/questions/20").contentType("application/json")
+        .content("{\"text\":\"Updated question\",\"type\":\"SHORT\",\"dimensionId\":40}")
+        .with(jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        .andExpect(status().isOk());
+    verify(db).update(eq("UPDATE forms SET updated_at=? WHERE id=?"), any(Timestamp.class), eq(10L));
+  }
+
+  @Test void archivedFormOwnerCanPreviewAndExport() throws Exception {
+    var owner = jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    var other = jwt().jwt(j -> j.subject("2")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    var form = new HashMap<String, Object>(Map.of("id", 10L, "title", "Archived assessment", "assignedCount", 0L));
+    var version = new HashMap<String, Object>(Map.of("id", 30L, "versionNo", 1, "status", "PUBLISHED", "settings", "{}"));
+    when(db.queryForList(contains("f.deleted_at IS NOT NULL AND f.id=?"), eq(1L), eq(10L))).thenReturn(List.of(form));
+    when(db.queryForList(contains("FROM form_versions WHERE form_id=? ORDER BY version_no DESC LIMIT 1"), eq(10L))).thenReturn(List.of(version));
+    when(db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=?", 10L, 1L)).thenReturn(List.of(Map.of("id", 10L)));
+    when(db.queryForList("SELECT id FROM form_versions WHERE id=? AND form_id=?", 30L, 10L)).thenReturn(List.of(Map.of("id", 30L)));
+
+    mvc.perform(get("/api/forms/10/builder").with(owner)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.form.displayStatus").value("ARCHIVED"));
+    mvc.perform(get("/api/forms/10/export?format=wide&versionId=30").with(owner)).andExpect(status().isOk());
+    mvc.perform(get("/api/forms/10/builder").with(other)).andExpect(status().isNotFound());
+    mvc.perform(get("/api/forms/10/export?format=wide&versionId=30").with(other)).andExpect(status().isNotFound());
+    verify(db, never()).queryForList("SELECT id FROM form_versions WHERE form_id=? AND status='DRAFT'", 10L);
+  }
+
+  @Test void respondentCannotResumeArchivedSubmission() throws Exception {
+    when(db.queryForList(contains("f.deleted_at"), eq(20L), eq(2L)))
+        .thenReturn(List.of(Map.of("deleted_at", Timestamp.from(Instant.now()))));
+    mvc.perform(get("/api/submissions/20").with(jwt().jwt(j -> j.subject("2"))
+        .authorities(new SimpleGrantedAuthority("ROLE_RESPONDENT")))).andExpect(status().isGone());
+  }
+
+  @Test void disabledRespondentAccessTokenIsRejected() {
+    var config = new SecurityConfig();
+    var key = config.jwtKey("test-signing-key-long-enough-for-hs256");
+    var actualDecoder = config.jwtDecoder(key, db);
+    var claims = JwtClaimsSet.builder().subject("41").claim("role", "RESPONDENT")
+        .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
+    var token = config.jwtEncoder(key).encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
+    when(db.queryForList("SELECT id FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", Long.class, 41L))
+        .thenReturn(List.of(41L)).thenReturn(List.of());
+    assertEquals("41", actualDecoder.decode(token.getTokenValue()).getSubject());
+    assertThrows(JwtValidationException.class, () -> actualDecoder.decode(token.getTokenValue()));
   }
 }

@@ -1,3 +1,4 @@
+import TableScroll from '../components/TableScroll.jsx';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, msg } from '../api';
@@ -103,7 +104,7 @@ export default function MyAssessments() {
         ) : rows.length === 0 ? (
           <p className="assessments-empty muted">No assessments assigned.</p>
         ) : (
-          <div className="table-wrap assessments-table-wrap">
+          <TableScroll label="My assessments table" pinFirst>
             <table className="table assessments-table">
               <thead><tr><th>Assessment</th><th>Due</th><th>Progress</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>{ordered.map((row) => {
@@ -116,7 +117,7 @@ export default function MyAssessments() {
                     : 'Not started';
                 return (
                   <tr key={row.formId}>
-                    <td>{row.title}</td>
+                    <td><span className="table-identity" title={row.title}>{row.title}</span></td>
                     <td className="mono">{date(row.expiresAt)}</td>
                     <td className="assessment-progress">{progress}</td>
                     <td><span className={'status-dot ' + dotClass(row)} />{statusText(row)}</td>
@@ -128,7 +129,7 @@ export default function MyAssessments() {
                 );
               })}</tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </main>
     </>

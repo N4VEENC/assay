@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 
 export const toast = (m) => window.dispatchEvent(new CustomEvent('toast', { detail: m }));
+export const getLayoutScale = () => Number(getComputedStyle(document.body).zoom) || 1;
 export function Toast() {
   const [m, setM] = useState('');
   useEffect(() => {
@@ -16,7 +17,7 @@ export function Toast() {
 
 export const Switch = ({ on, onClick }) => <button className={'switch' + (on ? ' is-on' : '')} onClick={onClick}><i /></button>;
 
-export function DD({ value, items, onChange, label }) {
+export function DD({ value, items, onChange, label, ariaLabel, triggerText, triggerIcon }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const close = (e) => { if (!e.target.closest('.dd')) setOpen(false); };
@@ -26,10 +27,11 @@ export function DD({ value, items, onChange, label }) {
     return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', key); };
   }, []);
   const item = items.find((x) => x.value === value);
-  return <div className="dd"><button type="button" className="dd__btn" aria-expanded={open} onClick={() => setOpen(!open)}><span>{label && <i className="dd__icon">{item?.icon || '·'}</i>}{item?.label || value || 'Choose'}</span><span className="dd__caret">⌄</span></button>{open && <div className="dd__menu" role="listbox">{items.map((x) => <button type="button" role="option" aria-selected={x.value === value} key={x.value} className={'dd__item' + (x.value === value ? ' is-selected' : '')} onClick={() => { onChange(x.value); setOpen(false); }}><i className="dd__icon">{x.icon || '·'}</i>{x.label}</button>)}</div>}</div>;
+  const currentLabel = item?.label || value || 'Choose';
+  return <div className="dd"><button type="button" className="dd__btn" aria-label={ariaLabel ? `${ariaLabel}, ${currentLabel}` : undefined} aria-expanded={open} onClick={() => setOpen(!open)}><span className={triggerIcon ? 'dd__trigger-label' : undefined}>{triggerIcon || (label && <i className="dd__icon">{item?.icon || '·'}</i>)}{triggerText || currentLabel}</span><span className="dd__caret" aria-hidden="true">⌄</span></button>{open && <div className="dd__menu" role="listbox">{items.map((x) => <button type="button" role="option" aria-selected={x.value === value} key={x.value} className={'dd__item' + (x.value === value ? ' is-selected' : '')} onClick={() => { onChange(x.value); setOpen(false); }}>{!triggerIcon && <i className="dd__icon">{x.icon || '·'}</i>}{x.label}</button>)}</div>}</div>;
 }
 
-export const fmt = (d) => (d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+export const fmt = (d, options) => (d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', ...options }) : '—');
 
 export function AdminBar({ id, active }) {
   const { user, logout } = useAuth();

@@ -52,7 +52,7 @@ class AuthController {
     if (truthy(rows.get(0).get("must_change_password"))) {
       Timestamp expires = (Timestamp) rows.get(0).get("temporary_password_expires_at");
       if (expires == null || !expires.toInstant().isAfter(Instant.now())) throw Util.err(401, "Temporary password expired. Contact your admin.");
-      return passwordChangeSession(id);
+      return passwordChangeSession(id, (String) rows.get(0).get("password_hash"));
     }
     db.update("UPDATE users SET last_login_at=? WHERE id=?", Timestamp.from(Instant.now()), id);
     return session(id, res);
@@ -68,11 +68,13 @@ class AuthController {
     if (users.isEmpty() || !truthy(users.get(0).get("must_change_password"))) throw Util.err(401, "Password change session expired");
     Timestamp expires = (Timestamp) users.get(0).get("temporary_password_expires_at");
     if (expires == null || !expires.toInstant().isAfter(Instant.now())) throw Util.err(401, "Temporary password expired. Contact your admin.");
-    if (pe.matches(body.password(), (String) users.get(0).get("password_hash"))) throw Util.err(400, "Choose a password different from the temporary password");
+    String currentHash = (String) users.get(0).get("password_hash");
+    if (!Util.sha(currentHash).equals(jwt.getClaimAsString("credential"))) throw Util.err(401, "Password change session expired");
+    if (pe.matches(body.password(), currentHash)) throw Util.err(400, "Choose a password different from the temporary password");
     Timestamp activatedAt = Timestamp.from(Instant.now());
-    int changed = db.update("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=?,activated_at=? "
+    int changed = db.update("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,temporary_password_ciphertext=NULL,last_login_at=?,activated_at=? "
       + "WHERE id=? AND status='ACTIVE' AND must_change_password=TRUE AND password_hash=?",
-      pe.encode(body.password()), activatedAt, activatedAt, uid, users.get(0).get("password_hash"));
+      pe.encode(body.password()), activatedAt, activatedAt, uid, currentHash);
     if (changed != 1) throw Util.err(401, "Password change session expired");
     return session(uid, res);
   }
@@ -81,7 +83,7 @@ class AuthController {
   Map<String, Object> refresh(@CookieValue(name = "assay_rt", required = false) String raw, @RequestHeader(value="X-Requested-With",required=false) String requested, HttpServletResponse res) {
     if(!"assay".equals(requested))throw Util.err(401,"Invalid refresh request");
     if (raw == null) throw Util.err(401, "No session");
-    List<Map<String, Object>> rows = db.queryForList("SELECT id,user_id FROM refresh_tokens WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?", Util.sha(raw), Timestamp.from(Instant.now()));
+    List<Map<String, Object>> rows = db.queryForList("SELECT r.id,r.user_id FROM refresh_tokens r JOIN users u ON u.id=r.user_id WHERE r.token_hash=? AND r.revoked_at IS NULL AND r.expires_at>? AND u.status='ACTIVE'", Util.sha(raw), Timestamp.from(Instant.now()));
     if (rows.isEmpty()) throw Util.err(401, "Session expired");
     if(db.update("UPDATE refresh_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL", Timestamp.from(Instant.now()), rows.get(0).get("id"))!=1)throw Util.err(401,"Session expired");
     return session(((Number) rows.get(0).get("user_id")).longValue(), res);
@@ -108,11 +110,11 @@ class AuthController {
     return Map.of("accessToken", token, "user", u);
   }
 
-  private Map<String, Object> passwordChangeSession(long uid) {
+  private Map<String, Object> passwordChangeSession(long uid, String passwordHash) {
     Map<String, Object> user = db.queryForMap("SELECT id,name,email,role FROM users WHERE id=?", uid);
     Instant now = Instant.now();
     JwtClaimsSet claims = JwtClaimsSet.builder().subject(String.valueOf(uid)).claim("role", "PASSWORD_CHANGE")
-        .claim("purpose", "PASSWORD_CHANGE").issuedAt(now).expiresAt(now.plus(Duration.ofMinutes(10))).build();
+        .claim("purpose", "PASSWORD_CHANGE").claim("credential", Util.sha(passwordHash)).issuedAt(now).expiresAt(now.plus(Duration.ofMinutes(10))).build();
     String token = enc.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
     return Map.of("mustChangePassword", true, "passwordChangeToken", token, "user", user);
   }

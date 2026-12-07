@@ -13,12 +13,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.sql.Timestamp;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,9 +33,15 @@ import org.springframework.web.server.ResponseStatusException;
 class RespondentAdminServiceTest {
   @Mock JdbcTemplate db;
   @Mock PasswordEncoder passwords;
-  @InjectMocks RespondentAdminService service;
+  RespondentAdminService service;
+  TemporaryPasswordCipher cipher;
 
-  @Test void createNormalizesEmailAndReturnsTheGeneratedPasswordOnce() {
+  @BeforeEach void setUp() throws Exception {
+    cipher = new TemporaryPasswordCipher(new SecretKeySpec("test-key-for-temporary-password-encryption".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+    service = new RespondentAdminService(db, passwords, cipher);
+  }
+
+  @Test void createNormalizesEmailAndReturnsTheGeneratedPassword() {
     when(db.queryForList("SELECT id FROM users WHERE email_normalized=?", "ravi@example.com")).thenReturn(List.of());
     when(passwords.encode(anyString())).thenReturn("bcrypt-hash");
     doAnswer(invocation -> {
@@ -67,15 +75,45 @@ class RespondentAdminServiceTest {
     when(db.queryForList("SELECT id,name,email FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", 41L))
         .thenReturn(List.of(Map.of("id", 41L, "name", "Ravi Patel", "email", "ravi@example.com")));
     when(passwords.encode(anyString())).thenReturn("new-bcrypt-hash");
-    when(db.update(eq("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL WHERE id=?"),
-        eq("new-bcrypt-hash"), any(Timestamp.class), eq(41L))).thenReturn(1);
+    when(db.update(eq("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL,temporary_password_ciphertext=? WHERE id=? AND status='ACTIVE'"),
+        eq("new-bcrypt-hash"), any(Timestamp.class), anyString(), eq(41L))).thenReturn(1);
     when(db.update(eq("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL"), any(Timestamp.class), eq(41L))).thenReturn(1);
 
     Map<String, Object> generated = service.regenerate(41L);
 
     assertEquals("ravi@example.com", generated.get("email"));
     assertTrue(((String) generated.get("temporaryPassword")).length() >= 20);
-    verify(db).update(contains("activated_at=NULL"), eq("new-bcrypt-hash"), any(Timestamp.class), eq(41L));
+    var encrypted = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(db).update(contains("temporary_password_ciphertext=?"), eq("new-bcrypt-hash"), any(Timestamp.class), encrypted.capture(), eq(41L));
+    assertTrue(!encrypted.getValue().equals(generated.get("temporaryPassword")));
+    assertEquals(generated.get("temporaryPassword"), cipher.decrypt(encrypted.getValue(), "ravi@example.com"));
     verify(db).update(contains("refresh_tokens SET revoked_at=?"), any(Timestamp.class), eq(41L));
+  }
+
+  @Test void retrievesThePendingPasswordFromEncryptedStorage() {
+    String email = "ravi@example.com";
+    String password = "test-temporary-password";
+    String query = "SELECT email_normalized,temporary_password_ciphertext,temporary_password_expires_at FROM users "
+        + "WHERE id=? AND role='RESPONDENT' AND status='ACTIVE' AND must_change_password=TRUE AND temporary_password_ciphertext IS NOT NULL";
+    when(db.queryForList(query, 41L)).thenReturn(List.of(Map.of("email_normalized", email,
+        "temporary_password_ciphertext", cipher.encrypt(password, email),
+        "temporary_password_expires_at", Timestamp.from(Instant.now().plusSeconds(60))))).thenReturn(List.of());
+    assertEquals(password, service.temporaryPassword(41L).get("temporaryPassword"));
+    assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.temporaryPassword(41L)).getStatusCode().value());
+  }
+
+  @Test void disablingRespondentRevokesRefreshTokens() {
+    when(db.update("UPDATE users SET status=? WHERE id=? AND role='RESPONDENT' AND status=?", "DISABLED", 41L, "ACTIVE"))
+        .thenReturn(1);
+    service.setStatus(41L, "DISABLED");
+    verify(db).update(contains("refresh_tokens SET revoked_at=?"), any(Timestamp.class), eq(41L));
+  }
+
+  @Test void reEnablingOnlyChangesADisabledRespondent() {
+    String update = "UPDATE users SET status=? WHERE id=? AND role='RESPONDENT' AND status=?";
+    when(db.update(update, "ACTIVE", 41L, "DISABLED")).thenReturn(1);
+    service.setStatus(41L, "ACTIVE");
+    verify(db).update(update, "ACTIVE", 41L, "DISABLED");
+    assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.setStatus(1L, "ACTIVE")).getStatusCode().value());
   }
 }

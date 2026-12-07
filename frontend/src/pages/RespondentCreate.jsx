@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, fmt, toast } from '../components.jsx';
-import { transferRespondentCredential } from './Respondents.jsx';
 
 export default function RespondentCreate() {
   const [form, setForm] = useState({ name: '', email: '' });
@@ -61,7 +60,7 @@ export default function RespondentCreate() {
             </div>
             <div className="row respondent-create-success__actions">
               <button className="btn-solid" onClick={copy}>Copy password</button>
-              <Link className="link-btn" to="/admin/respondents" onClick={(event) => transferRespondentCredential(event, credential)}>View respondent list</Link>
+              <Link className="link-btn" to="/admin/respondents">View respondent list</Link>
               <button className="link-btn" onClick={() => setCredential(null)}>Add another</button>
             </div>
           </section>
@@ -75,7 +74,7 @@ export default function RespondentCreate() {
             {error && <p className="error-text respondents-error" role="alert">{error}</p>}
             <div className="row respondent-create-actions">
               <button className="btn-solid" disabled={saving}>{saving ? 'Creating…' : 'Create account'}</button>
-              <span className="muted">The temporary password is shown once.</span>
+              <span className="muted">You can find the temporary password in the Respondents table.</span>
             </div>
           </form>
         )}

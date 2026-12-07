@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Guard, home, useAuth } from './auth.jsx';
+import { getLayoutScale } from './components.jsx';
 import Login from './pages/Login.jsx';
 import Forms from './pages/Forms.jsx';
 import Builder from './pages/Builder.jsx';
@@ -44,24 +45,27 @@ export default function App() {
     let isDocument = false;
     let hideTimer;
     let frame = 0;
-    const getScrollTop = () => isDocument ? (document.scrollingElement?.scrollTop || 0) : activeTarget?.scrollTop || 0;
-    const setScrollTop = (value) => isDocument ? window.scrollTo(0, value) : activeTarget && (activeTarget.scrollTop = value);
+    const scale = getLayoutScale();
+    const getHeight = () => isDocument ? window.innerHeight / scale : activeTarget.clientHeight;
+    const getScrollHeight = () => isDocument ? document.documentElement.scrollHeight / scale : activeTarget.scrollHeight;
+    const getScrollTop = () => isDocument ? (document.scrollingElement?.scrollTop || 0) / scale : activeTarget?.scrollTop || 0;
+    const setScrollTop = (value) => isDocument ? window.scrollTo(0, value * scale) : activeTarget && (activeTarget.scrollTop = value);
     const draw = () => {
       frame = 0;
       if (!activeTarget) return;
-      const height = isDocument ? window.innerHeight : activeTarget.clientHeight;
-      const scrollHeight = isDocument ? document.documentElement.scrollHeight : activeTarget.scrollHeight;
+      const height = getHeight();
+      const scrollHeight = getScrollHeight();
       const maxScroll = scrollHeight - height;
       if (height <= 0 || maxScroll <= 2) { track.classList.remove('is-visible'); return; }
       const rect = isDocument ? { top: 0, right: window.innerWidth } : activeTarget.getBoundingClientRect();
       const thumbHeight = Math.max(28, height * height / scrollHeight);
       const travel = Math.max(0, height - thumbHeight);
-      const top = rect.top + (getScrollTop() / maxScroll) * travel;
-      track.style.top = `${Math.max(0, rect.top)}px`;
-      track.style.right = `${Math.max(0, window.innerWidth - rect.right + 2)}px`;
-      track.style.height = `${Math.min(height, window.innerHeight - Math.max(0, rect.top))}px`;
+      const top = Math.max(0, rect.top / scale);
+      track.style.top = `${top}px`;
+      track.style.right = `${Math.max(0, (window.innerWidth - rect.right) / scale + 2)}px`;
+      track.style.height = `${Math.min(height, window.innerHeight / scale - top)}px`;
       thumb.style.height = `${thumbHeight}px`;
-      thumb.style.transform = `translateY(${Math.max(0, top - rect.top)}px)`;
+      thumb.style.transform = `translateY(${getScrollTop() / maxScroll * travel}px)`;
       track.setAttribute('aria-valuemin', '0');
       track.setAttribute('aria-valuemax', String(Math.round(maxScroll)));
       track.setAttribute('aria-valuenow', String(Math.round(getScrollTop())));
@@ -86,20 +90,20 @@ export default function App() {
     };
     const onPointerMove = (event) => {
       if (!track.classList.contains('is-dragging') || !activeTarget) return;
-      const height = isDocument ? window.innerHeight : activeTarget.clientHeight;
-      const thumbHeight = Math.max(28, height * height / (isDocument ? document.documentElement.scrollHeight : activeTarget.scrollHeight));
+      const height = getHeight();
+      const thumbHeight = Math.max(28, height * height / getScrollHeight());
       const travel = Math.max(1, height - thumbHeight);
-      const maxScroll = (isDocument ? document.documentElement.scrollHeight : activeTarget.scrollHeight) - height;
-      const delta = event.clientY - Number(thumb.dataset.startY || 0);
+      const maxScroll = getScrollHeight() - height;
+      const delta = (event.clientY - Number(thumb.dataset.startY || 0)) / scale;
       setScrollTop(Math.max(0, Math.min(maxScroll, Number(thumb.dataset.startScroll || 0) + delta * maxScroll / travel)));
       if (!frame) frame = requestAnimationFrame(draw);
     };
     const stopDrag = () => track.classList.remove('is-dragging');
     const onKeyDown = (event) => {
       if (!activeTarget) return;
-      const height = isDocument ? window.innerHeight : activeTarget.clientHeight;
+      const height = getHeight();
       const current = getScrollTop();
-      const max = (isDocument ? document.documentElement.scrollHeight : activeTarget.scrollHeight) - height;
+      const max = getScrollHeight() - height;
       const step = event.key === 'PageDown' || event.key === 'PageUp' ? height * .8 : 48;
       if (event.key === 'ArrowDown' || event.key === 'PageDown') setScrollTop(Math.min(max, current + step));
       else if (event.key === 'ArrowUp' || event.key === 'PageUp') setScrollTop(Math.max(0, current - step));

@@ -19,25 +19,28 @@ Backend DTO fields and frontend usage must match these names exactly (camelCase)
 `POST /auth/logout` -> 204 (revokes token, clears cookie). `GET /auth/me` -> `{ "id","name","email","role" }`.
 
 ## Admin respondent accounts
-`GET /admin/respondents?q=` (ADMIN) -> `[ { "id","name","email","mustChangePassword","temporaryPasswordExpiresAt":null|ts,"activatedAt":null|ts,"createdAt":ts,"lastLoginAt":null|ts } ]`. Search matches respondent name or normalized email. Admin accounts are excluded. `activatedAt` records when the respondent replaced their temporary password. It clears on reset and is null for accounts whose activation predates tracking. `lastLoginAt` is null until the account first establishes a normal session.
-`POST /admin/respondents` `{ "name","email" }` -> 201 `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. The plaintext temporary password is returned only by this create response. 409 if the email already has an account.
-`POST /admin/respondents/{id}/temporary-password` -> `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. Replaces the password, requires a first-login change, and revokes refresh tokens. The plaintext is returned only once.
+`GET /admin/respondents?q=&disabled=false` (ADMIN) -> `[ { "id","name","email","status":"ACTIVE"|"DISABLED","mustChangePassword","temporaryPasswordExpiresAt":null|ts,"activatedAt":null|ts,"createdAt":ts,"lastLoginAt":null|ts,"hasTemporaryPassword":true|false } ]`. Search matches respondent name or normalized email. Set `disabled=true` to list disabled accounts. Admin accounts are excluded. `activatedAt` records when the respondent replaced their temporary password. It clears on reset and is null for accounts whose activation predates tracking. `lastLoginAt` is null until the account first establishes a normal session.
+`POST /admin/respondents` `{ "name","email" }` -> 201 `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. The new temporary password is returned in this response. 409 if the email already has an account.
+`POST /admin/respondents/{id}/temporary-password` -> `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. Replaces the password, requires a first-login change, and revokes refresh tokens. The password is stored encrypted for later retrieval by an admin while a password change is pending.
+`GET /admin/respondents/{id}/temporary-password` (ADMIN) -> 200 `{ "temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }` with `Cache-Control: no-store`. Available for active respondents until they set their own password, including expired credentials. Returns 404 when there is no recoverable password. The list includes availability only. A successful password change clears the encrypted copy, and a reset replaces it and invalidates earlier password-change tokens.
+`PUT /admin/respondents/{id}/status` `{ "status":"DISABLED"|"ACTIVE" }` (ADMIN) -> 204. Disabling blocks sign-in and access with an existing bearer token, revokes refresh tokens, and keeps assignments and submissions. Re-enabling restores access. An unavailable respondent or an account already in the requested state returns 404.
 
 ## Forms
-`GET /forms/overview` -> array of
-`{ "id","title","versionNo","storedStatus","displayStatus","assigned":null|int,"responded":int,"submitted":int,"questionCount":int,"sectionCount":int,"createdAt","lastActivityAt":null|ts,"opensAt":null|ts,"expiresAt":null|ts }`.
-`versionNo` is the published version number if any, else the draft's. `questionCount` and `sectionCount` count items in that displayed version. `lastActivityAt` is the latest response save time, or `null` when no respondent has started. `assigned` is `null` when the form has no assignments. Progress states are computed in the frontend: submitted, in progress (responded minus submitted), and not started (assigned minus responded; unavailable for unrestricted links).
+`GET /forms/overview?archived=false` -> array of
+`{ "id","title","versionNo","storedStatus","displayStatus","assigned":null|int,"responded":int,"submitted":int,"questionCount":int,"sectionCount":int,"createdAt","archivedAt":null|ts,"lastActivityAt":null|ts,"opensAt":null|ts,"expiresAt":null|ts,"link":null|string }`. Set `archived=true` to list archived forms owned by the caller, with `displayStatus` set to `ARCHIVED`. `link` is available when an open or scheduled form has an active published share link.
+`versionNo` is the published version number if any, else the draft's. `questionCount` and `sectionCount` count items in that displayed version. `lastActivityAt` is the latest form creation or update, response save, or submission time. `assigned` is `null` when the form has no assignments. Progress states are computed in the frontend: submitted, in progress (responded minus submitted), and not started (assigned minus responded; unavailable for unrestricted links).
 `POST /forms` `{ "title","description" }` -> 201 `{ "id" }` (creates the form, draft version 1, no sections).
 `POST /forms/import` multipart (`title`, `file`) -> 201 `{ "id","sections":11,"dimensions":23,"questions":72 }`. On bad file -> 422 `{ "status":422,"message":"Import failed","fieldErrors":[],"importErrors":[ { "row":5,"column":"Response_Type","message":"Unknown type 'Foo'" } ] }` (row = line number in the file, header is row 1). The sample has separate `Evidence` and `Other` dimensions in section K.
-`PUT /forms/{id}` `{ "title","description" }` -> 200 `{ "id","title","description" }`. `DELETE /forms/{id}` -> 204 (soft delete).
+`PUT /forms/{id}` `{ "title","description" }` -> 200 `{ "id","title","description" }`. `DELETE /forms/{id}` -> 204. Archives the form, closes its share link, and keeps its versions, assignments, and submissions. The owner can still view and export results.
+`POST /forms/{id}/restore` -> 204. Returns an archived form to the active list as `CLOSED`. The owner must publish it again to accept responses.
 `POST /forms/{id}/save-draft` -> 200 `{ "storedStatus":"SAVED" }` (if the form is published it stays `PUBLISHED`; the draft version changes are kept).
 
-## Builder (always works on the DRAFT version)
-`GET /forms/{id}/builder` -> 200 `Builder`. If the form is published and has no draft, the server first clones the published tree into a new draft version (versionNo + 1), then returns it.
+## Builder
+`GET /forms/{id}/builder` -> 200 `Builder`. An active form uses its draft, cloning the published tree if needed. An archived form returns its latest existing version for read-only viewing, with no share link and no draft created.
 ```
 Builder = {
   "form":{ "id","title","description","storedStatus","displayStatus","shareToken":null|"x","link":null|"http://localhost:5173/f/x" },
-  "version":{ "id","versionNo","status":"DRAFT","opensAt":null|ts,"expiresAt":null|ts,"settings":{ "target":3.0,"allowEditAfterSubmit":true } },
+  "version":{ "id","versionNo","status":"DRAFT"|"PUBLISHED"|"ARCHIVED","opensAt":null|ts,"expiresAt":null|ts,"settings":{ "target":3.0,"allowEditAfterSubmit":true } },
   "sections":[ { "id","code":"A","name","sortOrder",
       "dimensions":[ { "id","name","sortOrder" } ],
       "questions":[ Question ] } ]

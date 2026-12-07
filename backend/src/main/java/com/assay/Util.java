@@ -43,6 +43,9 @@ final class Util {
   static void own(JdbcTemplate db, long formId, Authentication a) {
     if (db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=? AND deleted_at IS NULL", formId, uid(a)).isEmpty()) throw err(404, "Form not found");
   }
+  static void ownIncludingArchived(JdbcTemplate db, long formId, Authentication a) {
+    if (db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=?", formId, uid(a)).isEmpty()) throw err(404, "Form not found");
+  }
   static String display(String stored, Timestamp opens, Timestamp exp) {
     if ("CLOSED".equals(stored)) return "CLOSED";
     if ("PUBLISHED".equals(stored)) {

@@ -17,19 +17,51 @@ class RespondentAdminService {
   private static final Duration TEMPORARY_PASSWORD_LIFETIME = Duration.ofHours(48);
   private final JdbcTemplate db;
   private final PasswordEncoder passwords;
+  private final TemporaryPasswordCipher temporaryPasswords;
 
-  RespondentAdminService(JdbcTemplate db, PasswordEncoder passwords) {
+  RespondentAdminService(JdbcTemplate db, PasswordEncoder passwords, TemporaryPasswordCipher temporaryPasswords) {
     this.db = db;
     this.passwords = passwords;
+    this.temporaryPasswords = temporaryPasswords;
   }
 
-  List<Map<String, Object>> list(String query) {
+  List<Map<String, Object>> list(String query, boolean disabled) {
     String term = "%" + (query == null ? "" : query.trim().toLowerCase(Locale.ROOT)) + "%";
-    return db.queryForList("SELECT id,name,email,must_change_password AS mustChangePassword,"
+    List<Map<String, Object>> rows = db.queryForList("SELECT id,name,email,status,must_change_password AS mustChangePassword,"
         + "temporary_password_expires_at AS temporaryPasswordExpiresAt,activated_at AS activatedAt,"
+        + "(must_change_password AND temporary_password_ciphertext IS NOT NULL AND status='ACTIVE') AS hasTemporaryPassword,"
         + "created_at AS createdAt,last_login_at AS lastLoginAt "
-        + "FROM users WHERE role='RESPONDENT' AND status='ACTIVE' AND (LOWER(name) LIKE ? OR email_normalized LIKE ?) "
-        + "ORDER BY name,email", term, term);
+        + "FROM users WHERE role='RESPONDENT' AND status=? AND (LOWER(name) LIKE ? OR email_normalized LIKE ?) "
+        + "ORDER BY name,email", disabled ? "DISABLED" : "ACTIVE", term, term);
+    for (Map<String, Object> row : rows) {
+      Object value = row.get("hasTemporaryPassword");
+      row.put("hasTemporaryPassword", Boolean.TRUE.equals(value) || value instanceof Number number && number.intValue() != 0);
+    }
+    return rows;
+  }
+
+  Map<String, Object> temporaryPassword(long id) {
+    var rows = db.queryForList("SELECT email_normalized,temporary_password_ciphertext,temporary_password_expires_at FROM users "
+        + "WHERE id=? AND role='RESPONDENT' AND status='ACTIVE' AND must_change_password=TRUE AND temporary_password_ciphertext IS NOT NULL", id);
+    if (rows.isEmpty()) throw Util.err(404, "No temporary password is available");
+    var row = rows.get(0);
+    try {
+      String password = temporaryPasswords.decrypt((String) row.get("temporary_password_ciphertext"), (String) row.get("email_normalized"));
+      Timestamp expires = (Timestamp) row.get("temporary_password_expires_at");
+      return Map.of("temporaryPassword", password, "temporaryPasswordExpiresAt", expires.toInstant().toString());
+    } catch (IllegalStateException error) {
+      throw Util.err(409, "Generate a new temporary password to replace this one");
+    }
+  }
+
+  @Transactional
+  void setStatus(long id, String status) {
+    boolean disable = "DISABLED".equals(status);
+    if (!disable && !"ACTIVE".equals(status)) throw Util.err(400, "Invalid account status");
+    int changed = db.update("UPDATE users SET status=? WHERE id=? AND role='RESPONDENT' AND status=?",
+        status, id, disable ? "ACTIVE" : "DISABLED");
+    if (changed == 0) throw Util.err(404, "Respondent not found");
+    if (disable) revokeRefreshTokens(id);
   }
 
   @Transactional
@@ -49,17 +81,24 @@ class RespondentAdminService {
     Map<String, Object> respondent = respondents.get(0);
     String password = Util.random(18);
     Timestamp expiresAt = expiry();
-    db.update("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL WHERE id=?", passwords.encode(password), expiresAt, respondentId);
-    db.update("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", Timestamp.from(Instant.now()), respondentId);
+    String encrypted = temporaryPasswords.encrypt(password, normalizeEmail((String) respondent.get("email")));
+    int changed = db.update("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL,temporary_password_ciphertext=? WHERE id=? AND status='ACTIVE'",
+        passwords.encode(password), expiresAt, encrypted, respondentId);
+    if (changed == 0) throw Util.err(404, "Respondent not found");
+    revokeRefreshTokens(respondentId);
     return temporaryPasswordResponse(respondentId, respondent.get("name"), respondent.get("email"), password, expiresAt);
+  }
+
+  private void revokeRefreshTokens(long id) {
+    db.update("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", Timestamp.from(Instant.now()), id);
   }
 
   private Map<String, Object> createWithTemporaryPassword(String name, String email) {
     String password = Util.random(18);
     Timestamp expiresAt = expiry();
     try {
-      long id = Util.insert(db, "INSERT INTO users(name,email,email_normalized,password_hash,role,status,must_change_password,temporary_password_expires_at) VALUES(?,?,?,?, 'RESPONDENT','ACTIVE',TRUE,?)",
-          name, email, email, passwords.encode(password), expiresAt);
+      long id = Util.insert(db, "INSERT INTO users(name,email,email_normalized,password_hash,role,status,must_change_password,temporary_password_expires_at,temporary_password_ciphertext) VALUES(?,?,?,?, 'RESPONDENT','ACTIVE',TRUE,?,?)",
+          name, email, email, passwords.encode(password), expiresAt, temporaryPasswords.encrypt(password, email));
       return temporaryPasswordResponse(id, name, email, password, expiresAt);
     } catch (DuplicateKeyException e) {
       throw Util.err(409, "An account with this email already exists");

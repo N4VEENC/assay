@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
 import { useAuth } from '../auth.jsx';
-import { Switch, toast } from '../components.jsx';
+import { getLayoutScale, Switch, toast } from '../components.jsx';
 
 const CHOICE = ['SINGLE', 'YES_NO', 'LIKERT', 'DROPDOWN', 'MULTI', 'RANKING'];
 const has = (a) => !!a && ((a.optionIds?.length ?? 0) > 0 || (a.text ?? '').trim() !== '' || (a.number !== null && a.number !== undefined && a.number !== '') || !!a.date);
@@ -66,8 +66,9 @@ export default function Fill() {
   const beginIndexResize = (e) => {
     e.preventDefault();
     const start = e.clientX, width = indexWidth;
+    const scale = getLayoutScale();
     document.body.classList.add('is-resizing');
-    const move = (event) => setIndexWidth(Math.min(520, Math.max(240, width + event.clientX - start)));
+    const move = (event) => setIndexWidth(Math.min(520, Math.max(240, width + (event.clientX - start) / scale)));
     const end = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.body.classList.remove('is-resizing'); };
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', end, { once: true });

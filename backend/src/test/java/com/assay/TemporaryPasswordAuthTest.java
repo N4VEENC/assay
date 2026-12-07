@@ -78,7 +78,7 @@ class TemporaryPasswordAuthTest {
         .thenReturn(List.of(Map.of("password_hash", "temporary-hash", "must_change_password", true, "temporary_password_expires_at", expires)));
     when(passwords.encode("new-password-123")).thenReturn("new-hash");
     when(passwords.matches("new-password-123", "temporary-hash")).thenReturn(false);
-    when(db.update(eq("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=?,activated_at=? "
+    when(db.update(eq("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,temporary_password_ciphertext=NULL,last_login_at=?,activated_at=? "
         + "WHERE id=? AND status='ACTIVE' AND must_change_password=TRUE AND password_hash=?"), eq("new-hash"), any(Timestamp.class), any(Timestamp.class), eq(41L), eq("temporary-hash"))).thenReturn(1);
     when(db.queryForMap("SELECT id,name,email,role FROM users WHERE id=?", 41L))
         .thenReturn(Map.of("id", 41L, "name", "Ravi", "email", "ravi@example.com", "role", "RESPONDENT"));
@@ -91,7 +91,7 @@ class TemporaryPasswordAuthTest {
 
     assertEquals("access", result.get("accessToken"));
     assertTrue(((HttpServletResponse) response).getHeader("Set-Cookie") != null);
-    verify(db).update(eq("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=?,activated_at=? "
+    verify(db).update(eq("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,temporary_password_ciphertext=NULL,last_login_at=?,activated_at=? "
         + "WHERE id=? AND status='ACTIVE' AND must_change_password=TRUE AND password_hash=?"), eq("new-hash"), any(Timestamp.class), any(Timestamp.class), eq(41L), eq("temporary-hash"));
   }
 
@@ -106,14 +106,26 @@ class TemporaryPasswordAuthTest {
         () -> controller.firstPasswordChange(new AuthController.FirstPassword("temporary-password"), authentication, new MockHttpServletResponse()));
 
     assertEquals(400, error.getStatusCode().value());
-    verify(db, never()).update(eq("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,last_login_at=?,activated_at=? "
+    verify(db, never()).update(eq("UPDATE users SET password_hash=?,must_change_password=FALSE,temporary_password_expires_at=NULL,temporary_password_ciphertext=NULL,last_login_at=?,activated_at=? "
         + "WHERE id=? AND status='ACTIVE' AND must_change_password=TRUE AND password_hash=?"), any(), any(), any(), any(), any());
+  }
+
+  @Test void firstPasswordChangeRejectsATokenIssuedBeforeReset() {
+    Timestamp expires = Timestamp.from(Instant.now().plusSeconds(3600));
+    when(db.queryForList("SELECT password_hash,must_change_password,temporary_password_expires_at FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", 41L))
+        .thenReturn(List.of(Map.of("password_hash", "replacement-hash", "must_change_password", true, "temporary_password_expires_at", expires)));
+    Authentication authentication = new JwtAuthenticationToken(jwt("challenge", 41L, "PASSWORD_CHANGE", "PASSWORD_CHANGE"));
+
+    ResponseStatusException error = assertThrows(ResponseStatusException.class,
+        () -> controller.firstPasswordChange(new AuthController.FirstPassword("new-password-123"), authentication, new MockHttpServletResponse()));
+
+    assertEquals(401, error.getStatusCode().value());
   }
 
   private Jwt jwt(String token, long userId, String role, String purpose) {
     var builder = Jwt.withTokenValue(token).header("alg", "HS256").subject(String.valueOf(userId)).claim("role", role)
         .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(600));
-    if (purpose != null) builder.claim("purpose", purpose);
+    if (purpose != null) builder.claim("purpose", purpose).claim("credential", Util.sha("temporary-hash"));
     return builder.build();
   }
 }

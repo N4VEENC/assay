@@ -61,8 +61,9 @@ public class FillController {
   }
 
   Map<String, Object> mine(long id, Authentication a) {
-    List<Map<String, Object>> r = db.queryForList("SELECT s.id,s.form_id,s.version_id,s.status,s.row_version,f.title,f.status AS fstatus,v.version_no,v.expires_at,v.opens_at,v.settings_json FROM submissions s JOIN forms f ON f.id=s.form_id JOIN form_versions v ON v.id=s.version_id WHERE s.id=? AND s.user_id=?", id, Util.uid(a));
+    List<Map<String, Object>> r = db.queryForList("SELECT s.id,s.form_id,s.version_id,s.status,s.row_version,f.title,f.status AS fstatus,f.deleted_at,v.version_no,v.expires_at,v.opens_at,v.settings_json FROM submissions s JOIN forms f ON f.id=s.form_id JOIN form_versions v ON v.id=s.version_id WHERE s.id=? AND s.user_id=?", id, Util.uid(a));
     if (r.isEmpty()) throw Util.err(404, "Not found");
+    if (r.get(0).get("deleted_at") != null) throw Util.err(410, "This form is closed.");
     return r.get(0);
   }
 
@@ -156,13 +157,14 @@ public class FillController {
   }
 
   @PostMapping("/submissions/{id}/submit")
+  @Transactional
   ResponseEntity<Map<String, Object>> submit(@PathVariable long id, Authentication a) {
     Map<String, Object> s = mine(id, a);
     if (closed(s)) throw Util.err(410, "This form is closed.");
     List<Map<String, Object>> missing = db.queryForList("SELECT q.id AS questionId,q.external_id AS externalId,'REQUIRED' AS reason FROM questions q WHERE q.version_id=? AND q.mandatory=1 AND NOT EXISTS(SELECT 1 FROM answers a WHERE a.submission_id=? AND a.question_id=q.id AND " + Util.HAS + ") ORDER BY q.sort_order", s.get("version_id"), id);
     if (!missing.isEmpty()) return ResponseEntity.status(422).body(Map.of("status", 422, "message", "Required answers missing", "fieldErrors", List.of(), "missing", missing));
     Timestamp now = Timestamp.from(Instant.now());
-    db.update("UPDATE submissions SET status='SUBMITTED',submitted_at=COALESCE(submitted_at,?) WHERE id=?", now, id);
+    db.update("UPDATE submissions SET status='SUBMITTED',submitted_at=COALESCE(submitted_at,?),last_saved_at=? WHERE id=?", now, now, id);
     db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'SUBMITTED',?)", id, Util.uid(a));
     return ResponseEntity.ok(Map.of("status", "SUBMITTED", "submittedAt", now));
   }

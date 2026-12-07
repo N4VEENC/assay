@@ -22,20 +22,25 @@ class FormController {
   @Value("${app.frontend-url}") String front;
   FormController(JdbcTemplate db, Importer imp) { this.db = db; this.imp = imp; }
 
-  List<Map<String, Object>> rows(long owner, Long id) {
-    String sql = "SELECT f.id,f.title,f.description,f.status AS storedStatus,f.share_token AS shareToken,f.created_at AS createdAt,"
+  List<Map<String, Object>> rows(long owner, Long id, boolean archived) {
+    String sql = "SELECT f.id,f.title,f.description,f.status AS storedStatus,f.share_token AS shareToken,f.created_at AS createdAt,f.deleted_at AS archivedAt,"
+      + "CASE WHEN f.link_status='ACTIVE' AND f.published_version_id IS NOT NULL THEN f.share_token END AS copyToken,"
       + "COALESCE(pv.version_no,dv.version_no,1) AS versionNo,pv.expires_at AS expiresAt,pv.opens_at AS opensAt,"
       + "(SELECT COUNT(*) FROM submissions s WHERE s.form_id=f.id) AS responded,"
       + "(SELECT COUNT(*) FROM submissions s WHERE s.form_id=f.id AND s.status='SUBMITTED') AS submitted,"
       + "(SELECT COUNT(*) FROM form_assignments a WHERE a.form_id=f.id) AS assignedCount,"
       + "(SELECT COUNT(*) FROM questions q WHERE q.version_id=COALESCE(pv.id,dv.id)) AS questionCount,"
       + "(SELECT COUNT(*) FROM sections sec WHERE sec.version_id=COALESCE(pv.id,dv.id)) AS sectionCount,"
-      + "(SELECT MAX(s.last_saved_at) FROM submissions s WHERE s.form_id=f.id) AS lastActivityAt "
+      + "GREATEST(f.updated_at,COALESCE((SELECT MAX(GREATEST(s.last_saved_at,COALESCE(s.submitted_at,s.last_saved_at))) FROM submissions s WHERE s.form_id=f.id),f.updated_at)) AS lastActivityAt "
       + "FROM forms f LEFT JOIN form_versions pv ON pv.id=f.published_version_id LEFT JOIN form_versions dv ON dv.form_id=f.id AND dv.status='DRAFT' "
-      + "WHERE f.owner_id=? AND f.deleted_at IS NULL" + (id == null ? "" : " AND f.id=?") + " ORDER BY f.created_at DESC";
+      + "WHERE f.owner_id=? AND f.deleted_at " + (archived ? "IS NOT NULL" : "IS NULL")
+      + (id == null ? "" : " AND f.id=?") + " ORDER BY f.created_at DESC";
     List<Map<String, Object>> list = id == null ? db.queryForList(sql, owner) : db.queryForList(sql, owner, id);
     for (Map<String, Object> m : list) {
-      m.put("displayStatus", Util.display((String) m.get("storedStatus"), (Timestamp) m.get("opensAt"), (Timestamp) m.get("expiresAt")));
+      m.put("displayStatus", archived ? "ARCHIVED" : Util.display((String) m.get("storedStatus"), (Timestamp) m.get("opensAt"), (Timestamp) m.get("expiresAt")));
+      Object copyToken = m.remove("copyToken");
+      boolean shareable = Set.of("OPEN", "PUBLISHED").contains(m.get("displayStatus"));
+      m.put("link", shareable && copyToken != null ? front + "/f/" + copyToken : null);
       long ac = ((Number) m.remove("assignedCount")).longValue();
       m.put("assigned", ac == 0 ? null : ac);
     }
@@ -43,7 +48,9 @@ class FormController {
   }
 
   @GetMapping("/overview")
-  List<Map<String, Object>> overview(Authentication a) { return rows(Util.uid(a), null); }
+  List<Map<String, Object>> overview(@RequestParam(defaultValue = "false") boolean archived, Authentication a) {
+    return rows(Util.uid(a), null, archived);
+  }
 
   @PostMapping
   @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.CREATED)
@@ -72,20 +79,34 @@ class FormController {
   }
 
   @DeleteMapping("/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
   void delete(@PathVariable long id, Authentication a) {
-    Util.own(db, id, a);
-    db.update("UPDATE forms SET deleted_at=? WHERE id=?", Timestamp.from(Instant.now()), id);
+    int changed = db.update("UPDATE forms SET deleted_at=?,status='CLOSED' WHERE id=? AND owner_id=? AND deleted_at IS NULL",
+        Timestamp.from(Instant.now()), id, Util.uid(a));
+    if (changed == 0) throw Util.err(404, "Form not found");
+  }
+
+  @PostMapping("/{id}/restore")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void restore(@PathVariable long id, Authentication a) {
+    int changed = db.update("UPDATE forms SET deleted_at=NULL,status='CLOSED' WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", id, Util.uid(a));
+    if (changed == 0) throw Util.err(404, "Archived form not found");
   }
 
   @GetMapping("/{id}/builder")
   @Transactional
   Map<String, Object> builder(@PathVariable long id, Authentication a) {
-    Util.own(db, id, a);
-    List<Map<String, Object>> drafts = db.queryForList("SELECT id,version_no FROM form_versions WHERE form_id=? AND status='DRAFT'", id);
-    if (drafts.isEmpty()) clonePublished(id);
-    Map<String, Object> f = rows(Util.uid(a), id).get(0);
-    f.put("link", f.get("shareToken") == null ? null : front + "/f/" + f.get("shareToken"));
-    Map<String, Object> v = db.queryForList("SELECT id,version_no AS versionNo,status,opens_at AS opensAt,expires_at AS expiresAt,settings_json AS settings FROM form_versions WHERE form_id=? AND status='DRAFT' ORDER BY version_no DESC LIMIT 1", id).get(0);
+    long owner = Util.uid(a);
+    List<Map<String, Object>> forms = rows(owner, id, false);
+    boolean archived = forms.isEmpty();
+    if (archived) forms = rows(owner, id, true);
+    if (forms.isEmpty()) throw Util.err(404, "Form not found");
+    Map<String, Object> f = forms.get(0);
+    f.put("link", archived || f.get("shareToken") == null ? null : front + "/f/" + f.get("shareToken"));
+    if (!archived && db.queryForList("SELECT id FROM form_versions WHERE form_id=? AND status='DRAFT'", id).isEmpty()) clonePublished(id);
+    String versionSql = "SELECT id,version_no AS versionNo,status,opens_at AS opensAt,expires_at AS expiresAt,settings_json AS settings FROM form_versions WHERE form_id=?";
+    if (!archived) versionSql += " AND status='DRAFT'";
+    Map<String, Object> v = db.queryForList(versionSql + " ORDER BY version_no DESC LIMIT 1", id).get(0);
     long vid = ((Number) v.get("id")).longValue();
     List<Map<String, Object>> secs = db.queryForList("SELECT id,code,name,sort_order AS sortOrder FROM sections WHERE version_id=? ORDER BY sort_order", vid);
     List<Map<String, Object>> dims = db.queryForList("SELECT id,section_id AS sectionId,name,sort_order AS sortOrder FROM dimensions WHERE section_id IN (SELECT id FROM sections WHERE version_id=?) ORDER BY sort_order", vid);
@@ -121,25 +142,40 @@ class FormController {
     Util.own(db,formId,a); long v=draftId(formId); int n=db.queryForObject("SELECT COUNT(*) FROM sections WHERE version_id=?",Integer.class,v);
     String code=Objects.toString(b.get("code"),"").trim();if(code.isEmpty())code=String.valueOf((char)('A'+(n%26)));
     long id=Util.insert(db,"INSERT INTO sections(version_id,code,name,sort_order) VALUES(?,?,?,?)",v,code,required(b,"name"),n+1);
+    touchForm(formId);
     return Map.of("id",id,"code",code,"name",b.get("name"),"sortOrder",n+1,"dimensions",List.of(),"questions",List.of());
   }
-  @PutMapping("/sections/{id}") Map<String,Object> editSection(@PathVariable long id,@RequestBody Map<String,String>b,Authentication a){ownSection(id,a);db.update("UPDATE sections SET name=?,code=? WHERE id=?",required(b,"name"),b.get("code"),id);return Map.of("id",id,"name",b.get("name"),"code",Objects.toString(b.get("code"),""));}
-  @DeleteMapping("/sections/{id}") void delSection(@PathVariable long id,Authentication a){ownSection(id,a);db.update("DELETE FROM sections WHERE id=?",id);}
-  @PostMapping("/sections/{sectionId}/dimensions") Map<String,Object> addDim(@PathVariable long sectionId,@RequestBody Map<String,String>b,Authentication a){ownSection(sectionId,a);int n=db.queryForObject("SELECT COUNT(*) FROM dimensions WHERE section_id=?",Integer.class,sectionId);long id=Util.insert(db,"INSERT INTO dimensions(section_id,name,sort_order) VALUES(?,?,?)",sectionId,required(b,"name"),n+1);return Map.of("id",id,"name",b.get("name"),"sortOrder",n+1);}
-  @PutMapping("/dimensions/{id}") Map<String,Object> editDim(@PathVariable long id,@RequestBody Map<String,String>b,Authentication a){ownDim(id,a);db.update("UPDATE dimensions SET name=? WHERE id=?",required(b,"name"),id);return Map.of("id",id,"name",b.get("name"));}
-  @DeleteMapping("/dimensions/{id}") void delDim(@PathVariable long id,Authentication a){ownDim(id,a);db.update("DELETE FROM dimensions WHERE id=?",id);}
-  @PostMapping("/sections/{sectionId}/questions") @Transactional Map<String,Object> addQuestion(@PathVariable long sectionId,@RequestBody Map<String,Object>b,Authentication a){ownSection(sectionId,a);long did=dimensionFor(sectionId,b.get("dimensionId"));int n=db.queryForObject("SELECT COUNT(*) FROM questions WHERE section_id=?",Integer.class,sectionId);long qid=saveQuestion(null,sectionId,did,b,n+1);return question(qid);}
-  @PutMapping("/questions/{id}") Map<String,Object> editQuestion(@PathVariable long id,@RequestBody Map<String,Object>b,Authentication a){Map<String,Object> q=ownQuestion(id,a);long did=dimensionFor(((Number)q.get("section_id")).longValue(),b.get("dimensionId"));saveQuestion(id,((Number)q.get("section_id")).longValue(),did,b,((Number)q.get("sort_order")).intValue());return question(id);}
-  @PostMapping("/questions/{id}/clone") Map<String,Object> cloneQuestion(@PathVariable long id,Authentication a){Map<String,Object> q=ownQuestion(id,a);long sid=((Number)q.get("section_id")).longValue();int order=((Number)q.get("sort_order")).intValue();db.update("UPDATE questions SET sort_order=sort_order+1 WHERE section_id=? AND sort_order>?",sid,order);long copy=Util.insert(db,"INSERT INTO questions(version_id,section_id,dimension_id,question_text,question_type,help_text,mandatory,sort_order,validation_json,config_json) SELECT version_id,section_id,dimension_id,question_text,question_type,help_text,mandatory,?,validation_json,config_json FROM questions WHERE id=?",order+1,id);db.update("INSERT INTO question_options(question_id,label,score,is_na,sort_order) SELECT ?,label,score,is_na,sort_order FROM question_options WHERE question_id=?",copy,id);return question(copy);}
-  @DeleteMapping("/questions/{id}") void delQuestion(@PathVariable long id,Authentication a){ownQuestion(id,a);db.update("DELETE FROM questions WHERE id=?",id);}
-  @PutMapping("/{formId}/order") @Transactional void order(@PathVariable long formId,@RequestBody Map<String,Object>b,Authentication a){Util.own(db,formId,a);String type=String.valueOf(b.get("type"));if(!Set.of("SECTIONS","DIMENSIONS","QUESTIONS").contains(type))throw Util.err(400,"Invalid order type");List<?> ids=(List<?>)b.get("ids");if(ids==null)throw Util.err(400,"ids is required");Object parent=b.get("parentId");String table=type.equals("SECTIONS")?"sections":type.equals("DIMENSIONS")?"dimensions":"questions";String sql=type.equals("SECTIONS")?"SELECT id FROM sections WHERE version_id=?":type.equals("DIMENSIONS")?"SELECT id FROM dimensions WHERE section_id=?":"SELECT id FROM questions WHERE section_id=?";long p=parent==null?draftId(formId):((Number)parent).longValue();if(!type.equals("SECTIONS"))ownSection(p,a);List<Long> existing=db.queryForList(sql,Long.class,p);Set<Long> got=new HashSet<>();for(Object i:ids)got.add(((Number)i).longValue());if(!got.equals(new HashSet<>(existing))||got.size()!=ids.size())throw Util.err(400,"Order ids must match the current items");for(int i=0;i<ids.size();i++)db.update("UPDATE "+table+" SET sort_order=? WHERE id=?",i+1,ids.get(i));}
-  @PostMapping("/{id}/save-draft") Map<String,String> saveDraft(@PathVariable long id,Authentication a){Util.own(db,id,a);draftId(id);db.update("UPDATE forms SET status=CASE WHEN status='PUBLISHED' THEN 'PUBLISHED' ELSE 'SAVED' END WHERE id=?",id);return Map.of("storedStatus",db.queryForObject("SELECT status FROM forms WHERE id=?",String.class,id));}
+  @PutMapping("/sections/{id}") Map<String,Object> editSection(@PathVariable long id,@RequestBody Map<String,String>b,Authentication a){long fid=ownSection(id,a);db.update("UPDATE sections SET name=?,code=? WHERE id=?",required(b,"name"),b.get("code"),id);touchForm(fid);return Map.of("id",id,"name",b.get("name"),"code",Objects.toString(b.get("code"),""));}
+  @DeleteMapping("/sections/{id}") void delSection(@PathVariable long id,Authentication a){long fid=ownSection(id,a);db.update("DELETE FROM sections WHERE id=?",id);touchForm(fid);}
+  @PostMapping("/sections/{sectionId}/dimensions") Map<String,Object> addDim(@PathVariable long sectionId,@RequestBody Map<String,String>b,Authentication a){long fid=ownSection(sectionId,a);int n=db.queryForObject("SELECT COUNT(*) FROM dimensions WHERE section_id=?",Integer.class,sectionId);long id=Util.insert(db,"INSERT INTO dimensions(section_id,name,sort_order) VALUES(?,?,?)",sectionId,required(b,"name"),n+1);touchForm(fid);return Map.of("id",id,"name",b.get("name"),"sortOrder",n+1);}
+  @PutMapping("/dimensions/{id}") Map<String,Object> editDim(@PathVariable long id,@RequestBody Map<String,String>b,Authentication a){long fid=ownDim(id,a);db.update("UPDATE dimensions SET name=? WHERE id=?",required(b,"name"),id);touchForm(fid);return Map.of("id",id,"name",b.get("name"));}
+  @DeleteMapping("/dimensions/{id}") void delDim(@PathVariable long id,Authentication a){long fid=ownDim(id,a);db.update("DELETE FROM dimensions WHERE id=?",id);touchForm(fid);}
+  @PostMapping("/sections/{sectionId}/questions") @Transactional Map<String,Object> addQuestion(@PathVariable long sectionId,@RequestBody Map<String,Object>b,Authentication a){long fid=ownSection(sectionId,a);long did=dimensionFor(sectionId,b.get("dimensionId"));int n=db.queryForObject("SELECT COUNT(*) FROM questions WHERE section_id=?",Integer.class,sectionId);long qid=saveQuestion(null,sectionId,did,b,n+1);touchForm(fid);return question(qid);}
+  @PutMapping("/questions/{id}") Map<String,Object> editQuestion(@PathVariable long id,@RequestBody Map<String,Object>b,Authentication a){Map<String,Object> q=ownQuestion(id,a);long did=dimensionFor(((Number)q.get("section_id")).longValue(),b.get("dimensionId"));saveQuestion(id,((Number)q.get("section_id")).longValue(),did,b,((Number)q.get("sort_order")).intValue());touchForm(((Number)q.get("formId")).longValue());return question(id);}
+  @PostMapping("/questions/{id}/clone") Map<String,Object> cloneQuestion(@PathVariable long id,Authentication a){Map<String,Object> q=ownQuestion(id,a);long sid=((Number)q.get("section_id")).longValue();int order=((Number)q.get("sort_order")).intValue();db.update("UPDATE questions SET sort_order=sort_order+1 WHERE section_id=? AND sort_order>?",sid,order);long copy=Util.insert(db,"INSERT INTO questions(version_id,section_id,dimension_id,question_text,question_type,help_text,mandatory,sort_order,validation_json,config_json) SELECT version_id,section_id,dimension_id,question_text,question_type,help_text,mandatory,?,validation_json,config_json FROM questions WHERE id=?",order+1,id);db.update("INSERT INTO question_options(question_id,label,score,is_na,sort_order) SELECT ?,label,score,is_na,sort_order FROM question_options WHERE question_id=?",copy,id);touchForm(((Number)q.get("formId")).longValue());return question(copy);}
+  @DeleteMapping("/questions/{id}") void delQuestion(@PathVariable long id,Authentication a){Map<String,Object> q=ownQuestion(id,a);db.update("DELETE FROM questions WHERE id=?",id);touchForm(((Number)q.get("formId")).longValue());}
+  @PutMapping("/{formId}/order") @Transactional void order(@PathVariable long formId,@RequestBody Map<String,Object>b,Authentication a){Util.own(db,formId,a);String type=String.valueOf(b.get("type"));if(!Set.of("SECTIONS","DIMENSIONS","QUESTIONS").contains(type))throw Util.err(400,"Invalid order type");List<?> ids=(List<?>)b.get("ids");if(ids==null)throw Util.err(400,"ids is required");Object parent=b.get("parentId");String table=type.equals("SECTIONS")?"sections":type.equals("DIMENSIONS")?"dimensions":"questions";String sql=type.equals("SECTIONS")?"SELECT id FROM sections WHERE version_id=?":type.equals("DIMENSIONS")?"SELECT id FROM dimensions WHERE section_id=?":"SELECT id FROM questions WHERE section_id=?";long p;if(type.equals("SECTIONS")){if(parent!=null)throw Util.err(400,"Sections have no parentId");p=draftId(formId);}else{if(!(parent instanceof Number sectionId))throw Util.err(400,"Section id is required");p=sectionId.longValue();if(ownSection(p,a)!=formId)throw Util.err(404,"Section not found");}List<Long> existing=db.queryForList(sql,Long.class,p);Set<Long> got=new HashSet<>();for(Object i:ids)got.add(((Number)i).longValue());if(!got.equals(new HashSet<>(existing))||got.size()!=ids.size())throw Util.err(400,"Order ids must match the current items");for(int i=0;i<ids.size();i++)db.update("UPDATE "+table+" SET sort_order=? WHERE id=?",i+1,ids.get(i));touchForm(formId);}
+  @PostMapping("/{id}/save-draft") Map<String,String> saveDraft(@PathVariable long id,Authentication a){Util.own(db,id,a);draftId(id);db.update("UPDATE forms SET status=CASE WHEN status='PUBLISHED' THEN 'PUBLISHED' ELSE 'SAVED' END,updated_at=? WHERE id=?",Timestamp.from(Instant.now()),id);return Map.of("storedStatus",db.queryForObject("SELECT status FROM forms WHERE id=?",String.class,id));}
   private String required(Map<String,String>b,String k){String v=b.get(k);if(v==null||v.isBlank())throw Util.err(400,k+" is required");return v.trim();}
   private long draftId(long id){List<Long>x=db.queryForList("SELECT id FROM form_versions WHERE form_id=? AND status='DRAFT' ORDER BY version_no DESC LIMIT 1",Long.class,id);return x.isEmpty()?clonePublished(id):x.get(0);}
   private long dimensionFor(long sid,Object raw){if(raw instanceof Number n){if(db.queryForList("SELECT id FROM dimensions WHERE id=? AND section_id=?",n.longValue(),sid).isEmpty())throw Util.err(400,"Dimension does not belong to section");return n.longValue();}List<Long>x=db.queryForList("SELECT id FROM dimensions WHERE section_id=? ORDER BY sort_order LIMIT 1",Long.class,sid);return x.isEmpty()?Util.insert(db,"INSERT INTO dimensions(section_id,name,sort_order) VALUES(?,'General',1)",sid):x.get(0);}
-  private void ownSection(long id,Authentication a){if(db.queryForList("SELECT s.id FROM sections s JOIN form_versions v ON v.id=s.version_id JOIN forms f ON f.id=v.form_id WHERE s.id=? AND f.owner_id=? AND v.status='DRAFT'",id,Util.uid(a)).isEmpty())throw Util.err(404,"Section not found");}
-  private void ownDim(long id,Authentication a){if(db.queryForList("SELECT d.id FROM dimensions d JOIN sections s ON s.id=d.section_id JOIN form_versions v ON v.id=s.version_id JOIN forms f ON f.id=v.form_id WHERE d.id=? AND v.status='DRAFT'"+(a==null?"":" AND f.owner_id=?"),a==null?new Object[]{id}:new Object[]{id,Util.uid(a)}).isEmpty())throw Util.err(404,"Dimension not found");}
-  private Map<String,Object> ownQuestion(long id,Authentication a){List<Map<String,Object>>x=db.queryForList("SELECT q.* FROM questions q JOIN form_versions v ON v.id=q.version_id JOIN forms f ON f.id=v.form_id WHERE q.id=? AND f.owner_id=? AND v.status='DRAFT'",id,Util.uid(a));if(x.isEmpty())throw Util.err(404,"Question not found");return x.get(0);}
+  private void touchForm(long id) {
+    db.update("UPDATE forms SET updated_at=? WHERE id=?", Timestamp.from(Instant.now()), id);
+  }
+
+  private long ownSection(long id, Authentication a) {
+    List<Long> formIds = db.queryForList("SELECT f.id FROM sections s JOIN form_versions v ON v.id=s.version_id JOIN forms f ON f.id=v.form_id WHERE s.id=? AND f.owner_id=? AND v.status='DRAFT' AND f.deleted_at IS NULL", Long.class, id, Util.uid(a));
+    if (formIds.isEmpty()) throw Util.err(404, "Section not found");
+    return formIds.get(0);
+  }
+
+  private long ownDim(long id, Authentication a) {
+    List<Long> formIds = db.queryForList("SELECT f.id FROM dimensions d JOIN sections s ON s.id=d.section_id JOIN form_versions v ON v.id=s.version_id JOIN forms f ON f.id=v.form_id WHERE d.id=? AND f.owner_id=? AND v.status='DRAFT' AND f.deleted_at IS NULL", Long.class, id, Util.uid(a));
+    if (formIds.isEmpty()) throw Util.err(404, "Dimension not found");
+    return formIds.get(0);
+  }
+
+  private Map<String,Object> ownQuestion(long id,Authentication a){List<Map<String,Object>>x=db.queryForList("SELECT q.*,f.id AS formId FROM questions q JOIN form_versions v ON v.id=q.version_id JOIN forms f ON f.id=v.form_id WHERE q.id=? AND f.owner_id=? AND v.status='DRAFT' AND f.deleted_at IS NULL",id,Util.uid(a));if(x.isEmpty())throw Util.err(404,"Question not found");return x.get(0);}
   private long saveQuestion(Long id,long sid,long did,Map<String,Object>b,int order){String type=String.valueOf(b.getOrDefault("type","SHORT"));if(!Set.of("SHORT","LONG","SINGLE","MULTI","DROPDOWN","YES_NO","SCALE","RATING","LIKERT","NPS","RANKING","DATE","TIME","NUMBER","EMAIL").contains(type))throw Util.err(400,"Unknown question type");String text=Objects.toString(b.get("text"),"").trim();if(text.isEmpty())throw Util.err(400,"Question text is required");String validation=jsonString(b.get("validation")),config=jsonString(b.get("config"));List<Map<String,Object>>options=(List<Map<String,Object>>)b.getOrDefault("options",List.of());if(type.equals("YES_NO"))options=new ArrayList<>(List.of(Map.of("label","Yes","isNa",false),Map.of("label","No","isNa",false)));if(type.equals("LIKERT"))options=new ArrayList<>(List.of("Strongly disagree","Disagree","Neutral","Agree","Strongly agree").stream().map(label->Map.<String,Object>of("label",label,"isNa",false)).toList());long qid=id==null?Util.insert(db,"INSERT INTO questions(version_id,section_id,dimension_id,question_text,question_type,help_text,mandatory,sort_order,validation_json,config_json) SELECT version_id,?,?,?,?,?,?,?,?,? FROM sections WHERE id=?",sid,did,text,type,b.get("helpText"),b.getOrDefault("mandatory",false),order,validation,config,sid):id;if(id!=null)db.update("UPDATE questions SET dimension_id=?,question_text=?,question_type=?,help_text=?,mandatory=?,validation_json=?,config_json=? WHERE id=?",did,text,type,b.get("helpText"),b.getOrDefault("mandatory",false),validation,config,id);if(id!=null)db.update("DELETE FROM question_options WHERE question_id=?",qid);int i=0;for(Map<String,Object>o:options){String label=Objects.toString(o.get("label"),"").trim();if(!label.isEmpty())db.update("INSERT INTO question_options(question_id,label,score,is_na,sort_order) VALUES(?,?,?,?,?)",qid,label,o.get("score"),o.getOrDefault("isNa",false),++i);}return qid;}
   private Map<String,Object> question(long id){Map<String,Object>q=db.queryForMap("SELECT id,section_id AS sectionId,dimension_id AS dimensionId,external_id AS externalId,question_text AS text,question_type AS type,help_text AS helpText,mandatory,sort_order AS sortOrder,validation_json AS validation,config_json AS config FROM questions WHERE id=?",id);q.put("validation",jsonMap(q.get("validation")));q.put("config",jsonMap(q.get("config")));q.put("options",db.queryForList("SELECT id,label,score,is_na AS isNa,sort_order AS sortOrder FROM question_options WHERE question_id=? ORDER BY sort_order",id));return q;}
   private Object jsonMap(Object v){if(v==null)return null;if(v instanceof Map<?,?>)return v;try{return new com.fasterxml.jackson.databind.ObjectMapper().readValue(v.toString(),Map.class);}catch(Exception e){return null;}}
@@ -186,6 +222,6 @@ class FormController {
   }
   @GetMapping("/{id}/versions") List<Map<String,Object>> versions(@PathVariable long id,Authentication a){Util.own(db,id,a);return db.queryForList("SELECT v.version_no AS versionNo,v.status,v.published_at AS publishedAt,v.expires_at AS expiresAt,(SELECT COUNT(*) FROM submissions s WHERE s.version_id=v.id) AS responseCount FROM form_versions v WHERE v.form_id=? ORDER BY v.version_no DESC",id);}
   @PutMapping("/{id}/assignments") Map<String,Integer> setAssignments(@PathVariable long id,@RequestBody Map<String,Object>b,Authentication a){
-    Util.own(db,id,a);Object raw=b.get("emails");if(!(raw instanceof List<?> emails))throw Util.err(400,"emails must be a list");Set<String> clean=new LinkedHashSet<>();for(Object item:emails){String email=Objects.toString(item,"").trim().toLowerCase();if(email.isEmpty())continue;if(!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw Util.err(400,"Invalid email: "+email);if(db.queryForList("SELECT id FROM users WHERE email_normalized=? AND role='RESPONDENT' AND status='ACTIVE'",email).isEmpty())throw Util.err(400,"Create an active respondent account before assigning "+email);clean.add(email);}db.update("DELETE FROM form_assignments WHERE form_id=?",id);for(String email:clean)db.update("INSERT INTO form_assignments(form_id,email) VALUES(?,?)",id,email);return Map.of("count",clean.size());
+    Util.own(db,id,a);Object raw=b.get("emails");if(!(raw instanceof List<?> emails))throw Util.err(400,"emails must be a list");Set<String> clean=new LinkedHashSet<>();for(Object item:emails){String email=Objects.toString(item,"").trim().toLowerCase();if(email.isEmpty())continue;if(!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw Util.err(400,"Invalid email: "+email);if(db.queryForList("SELECT id FROM users WHERE email_normalized=? AND role='RESPONDENT' AND status='ACTIVE'",email).isEmpty())throw Util.err(400,"Create an active respondent account before assigning "+email);clean.add(email);}db.update("DELETE FROM form_assignments WHERE form_id=?",id);for(String email:clean)db.update("INSERT INTO form_assignments(form_id,email) VALUES(?,?)",id,email);touchForm(id);return Map.of("count",clean.size());
   }
 }

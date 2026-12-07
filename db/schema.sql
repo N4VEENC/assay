@@ -15,6 +15,7 @@ CREATE TABLE users (
   status           VARCHAR(10) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE, DISABLED',
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE COMMENT 'temporary password must be replaced before normal access',
   temporary_password_expires_at TIMESTAMP(6) NULL COMMENT 'expiry of an unused temporary password',
+  temporary_password_ciphertext VARCHAR(255) NULL COMMENT 'encrypted temporary password for administrator retrieval',
   created_at       TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   last_login_at    TIMESTAMP(6) NULL,
   activated_at     TIMESTAMP(6) NULL COMMENT 'when the respondent last replaced a temporary password',

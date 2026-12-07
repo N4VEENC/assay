@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
-import { AdminBar, DD, Switch, toast } from '../components.jsx';
+import { AdminBar, DD, getLayoutScale, Switch, toast } from '../components.jsx';
 import RespondentPicker from '../components/RespondentPicker.jsx';
+import TableScroll from '../components/TableScroll.jsx';
 
 const types = [
   ['SHORT','Short answer','▱'],['LONG','Paragraph','☷'],['SINGLE','Multiple choice','◉'],['MULTI','Checkboxes','☑'],['DROPDOWN','Dropdown','▾'],['YES_NO','Yes / No','⇄'],['SCALE','Linear scale','╱'],['RATING','Rating','☆'],['LIKERT','Likert','▤'],['NPS','Net promoter','⌁'],['RANKING','Ranking','⇅'],['DATE','Date','▦'],['TIME','Time','◷'],['NUMBER','Number','#'],['EMAIL','Email','@']
@@ -87,7 +88,7 @@ export default function Builder() {
   const addSection=()=>mutate(async()=>{const r=await api.post(`/forms/${id}/sections`,{name:'New section',code:''});setSection(r.data.id);});
   const addDim=()=>selected&&mutate(()=>api.post(`/sections/${selected.id}/dimensions`,{name:'New dimension'}));
   const addQuestion=()=>selected&&mutate(async()=>{const r=await api.post(`/sections/${selected.id}/questions`,{dimensionId:selected.dimensions[0]?.id??null,text:'New question',type:'SHORT',helpText:'',mandatory:false,validation:null,config:null,options:[]});setQuestion(r.data.id);});
-  const beginResize=(e)=>{e.preventDefault();const start=e.clientX,width=sideWidth;document.body.classList.add('is-resizing');const move=(event)=>setSideWidth(Math.min(520,Math.max(230,width+event.clientX-start)));const end=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.body.classList.remove('is-resizing');};document.addEventListener('pointermove',move);document.addEventListener('pointerup',end,{once:true});};
+  const beginResize=(e)=>{e.preventDefault();const start=e.clientX,width=sideWidth,scale=getLayoutScale();document.body.classList.add('is-resizing');const move=(event)=>setSideWidth(Math.min(520,Math.max(230,width+(event.clientX-start)/scale)));const end=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.body.classList.remove('is-resizing');};document.addEventListener('pointermove',move);document.addEventListener('pointerup',end,{once:true});};
   const saveDraft = async () => {
     setSavingDraft(true);
     try {
@@ -100,7 +101,7 @@ export default function Builder() {
   const saveInvitees=async()=>{try{await saveAssignments();toast('Respondents saved');await loadAssignments();}catch(e){toast(msg(e));}};
   const publish=async()=>{try{await saveAssignments();const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();await loadAssignments();}catch(e){toast(msg(e));}};
   const unpublish=async()=>{try{await api.post(`/forms/${id}/unpublish`);setD((old)=>old?{...old,form:{...old.form,storedStatus:'CLOSED',displayStatus:'CLOSED'}}:old);toast('Form unpublished. The share link is now closed.');await load();}catch(e){toast(msg(e));}};
-  const reorder=async(type,parentId,items,from,to)=>{const group=`${type}-${parentId??'all'}`,before=new Map([...document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)].map(el=>[el.dataset.flipItem,el.getBoundingClientRect().top]));const next=[...items];const [x]=next.splice(from,1);next.splice(to,0,x);setD((old)=>({...old,sections:type==='SECTIONS'?next:old.sections.map(s=>s.id===parentId?{...s,[type==='DIMENSIONS'?'dimensions':'questions']:next}:s)}));requestAnimationFrame(()=>{for(const el of document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)){const delta=(before.get(el.dataset.flipItem)||el.getBoundingClientRect().top)-el.getBoundingClientRect().top;if(delta){el.style.transition='transform 0s';el.style.transform=`translateY(${delta}px)`;requestAnimationFrame(()=>{el.style.transition='transform 280ms var(--ease)';el.style.transform='';});}}});try{await api.put(`/forms/${id}/order`,{type,parentId,ids:next.map(x=>x.id)});await load();}catch(e){toast(msg(e));await load();}};
+  const reorder=async(type,parentId,items,from,to)=>{const group=`${type}-${parentId??'all'}`,before=new Map([...document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)].map(el=>[el.dataset.flipItem,el.getBoundingClientRect().top]));const next=[...items];const [x]=next.splice(from,1);next.splice(to,0,x);setD((old)=>({...old,sections:type==='SECTIONS'?next:old.sections.map(s=>s.id===parentId?{...s,[type==='DIMENSIONS'?'dimensions':'questions']:next}:s)}));requestAnimationFrame(()=>{for(const el of document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)){const delta=(before.get(el.dataset.flipItem)||el.getBoundingClientRect().top)-el.getBoundingClientRect().top;if(delta){el.style.transition='transform 0s';el.style.transform=`translateY(${delta/getLayoutScale()}px)`;requestAnimationFrame(()=>{el.style.transition='transform 280ms var(--ease)';el.style.transform='';});}}});try{await api.put(`/forms/${id}/order`,{type,parentId,ids:next.map(x=>x.id)});await load();}catch(e){toast(msg(e));await load();}};
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -110,6 +111,30 @@ export default function Builder() {
     }
   };
   if(!d)return <><AdminBar id={id} active="builder"/><div className="page muted">Loading</div></>;
+  if (d.form.displayStatus === 'ARCHIVED') return <>
+    <AdminBar id={id} active="builder" />
+    <main className="page">
+      <div className="toolbar"><div><span className="eyebrow">Archived · v{d.version.versionNo}</span><h1 className="h2">{d.form.title}</h1></div>
+        <Link className="link-btn" to={`/admin/forms/${id}/responses`}>View responses</Link>
+      </div>
+      {d.form.description && <p className="muted">{d.form.description}</p>}
+      {d.sections.length === 0 && <p className="muted">No sections.</p>}
+      {d.sections.map(section => <section key={section.id}>
+        <h2 className="h3">{section.code && `${section.code} · `}{section.name}</h2>
+        <TableScroll label={`Questions in ${section.name}`}>
+        <table className="table"><thead><tr><th>Question</th><th>Dimension</th><th>Type</th></tr></thead><tbody>
+          {section.questions.map(item => <tr key={item.id}>
+            <td className="table-prose">{item.text}{item.helpText && <div className="muted">{item.helpText}</div>}
+              {item.options.length > 0 && <div className="muted">{item.options.map(option => option.label).join(' · ')}</div>}
+            </td>
+            <td>{section.dimensions.find(dimension => dimension.id === item.dimensionId)?.name}</td>
+            <td>{types.find(type => type.value === item.type)?.label || item.type}{item.mandatory ? ' · Required' : ''}</td>
+          </tr>)}
+        </tbody></table>
+        </TableScroll>
+      </section>)}
+    </main>
+  </>;
   return <>
     <AdminBar id={id} active="builder"/>
     <div className="toolbar builder-toolbar"><input className="builder-title" value={d.form.title} onChange={e=>setD({...d,form:{...d.form,title:e.target.value}})} onBlur={saveTitle}/><span className="eyebrow">v{d.version.versionNo} · draft · {d.form.displayStatus}</span><span className="spacer"/><button className="link-btn" disabled={savingDraft} onClick={saveDraft}>{savingDraft ? 'Saving?' : 'Save draft'}</button><button className="btn-solid" onClick={()=>setDrawer(true)}>Publish</button></div>

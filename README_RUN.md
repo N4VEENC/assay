@@ -49,6 +49,14 @@ For an existing database that lacks `users.activated_at`, apply the activation t
 cmd /c "mysql -u root -p assay < db\migrations\20261204_respondent_activation.sql"
 ```
 
+For an existing database that lacks `users.temporary_password_ciphertext`, apply the temporary password storage migration once:
+
+```powershell
+cmd /c "mysql -u root -p assay < db\migrations\20261207_recoverable_temporary_password.sql"
+```
+
+The admin Respondents table can retrieve temporary passwords issued after this migration. Older pending passwords need to be regenerated if the admin no longer has them. The encryption key is derived from `JWT_SECRET`. Keep that secret stable while temporary passwords are pending, or regenerate them after rotating it.
+
 ## 2. Start the backend
 
 Open a terminal in the project folder:
