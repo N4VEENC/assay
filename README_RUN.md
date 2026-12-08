@@ -96,4 +96,4 @@ npm run build
 
 ## Current implementation status
 
-The app includes authentication, CSV import, forms overview, builder editing and reordering, publishing and version cloning, respondent autosave and submit, invitations, responses tabs, scores, and CSV export endpoints. The end-to-end flows still need broader verification against `docs/08-Acceptance-Checklist.md`; the sample import totals, all 15 answer types, refresh rotation, and every ownership/error case have not all been exercised. Use that checklist to track the remaining verification and fixes.
+The app includes authentication, questionnaire CSV import, respondent CSV bulk import, forms overview, builder editing and reordering, publishing and version cloning, respondent autosave and submit, invitations, responses tabs, scores, and CSV export endpoints. The end-to-end flows still need broader verification against `docs/08-Acceptance-Checklist.md`; the sample import totals, all 15 answer types, refresh rotation, and every ownership/error case have not all been exercised. Use that checklist to track the remaining verification and fixes.

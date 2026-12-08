@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { getLayoutScale, Switch, toast } from '../components.jsx';
 
 const CHOICE = ['SINGLE', 'YES_NO', 'LIKERT', 'DROPDOWN', 'MULTI', 'RANKING'];
+const DEFAULT_INDEX_WIDTH = 400;
 const has = (a) => !!a && ((a.optionIds?.length ?? 0) > 0 || (a.text ?? '').trim() !== '' || (a.number !== null && a.number !== undefined && a.number !== '') || !!a.date);
 
 export default function Fill() {
@@ -15,7 +16,7 @@ export default function Fill() {
   const [cur, setCur] = useState(0);
   const [all, setAll] = useState(false);
   const [mode, setMode] = useState('ask');
-  const [indexWidth, setIndexWidth] = useState(300);
+  const [indexWidth, setIndexWidth] = useState(DEFAULT_INDEX_WIDTH);
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState('Draft saved');
   const rv = useRef(0), dirty = useRef({}), timer = useRef(), busy = useRef(false), questionScroll = useRef(null);
@@ -156,14 +157,20 @@ export default function Fill() {
     <>
       <div className="progress-line"><span className="progress-label">Overall progress</span><span className="progress-count"><b>{done}/{Q.length}</b> answered <i/> <b>{Q.length - done}</b> remaining</span></div>
       <div className="progress-seg">{secState.map(({ s, qs, k }) => (
-        <span key={s.id} className={'progress-seg__seg' + (mode === 'ask' && current?.sec.id === s.id ? ' is-current' : '')}><span className="progress-seg__fill" style={{ width: (qs.length ? (k / qs.length) * 100 : 0) + '%' }} /></span>
+        <button type="button" key={s.id} disabled={!qs.length}
+          className={'progress-seg__seg' + (mode === 'ask' && current?.sec.id === s.id ? ' is-current' : '')}
+          title={`${s.name} · ${k}/${qs.length} answered`}
+          aria-label={`Open ${s.name}: ${k} of ${qs.length} answered, ${qs.length - k} remaining`}
+          onClick={() => { if (qs.length) { setMode('ask'); setCur(first(s)); setErr(''); questionScroll.current?.scrollTo({ top: 0 }); } }}>
+          <span className="progress-seg__fill" style={{ width: (qs.length ? (k / qs.length) * 100 : 0) + '%' }} />
+        </button>
       ))}</div>
     </>
   );
 
   const index = (
     <div>
-      <p className="eyebrow section-index-label">Sections</p>
+      <p className="section-index-label">Sections</p>
       {secState.map(({ s, qs, k }) => (
         <div key={s.id} className={'index__item' + (mode === 'ask' && current?.sec.id === s.id ? ' is-current' : '')}>
           <button className="index__head" onClick={() => { setMode('ask'); setCur(Math.max(0, first(s))); }}>
@@ -204,10 +211,16 @@ export default function Fill() {
     return (
       <>{top}<div className="page respondent-page">{progress}
         <div className="resp-layout resp-layout--review" style={{'--resp-index-width':`${indexWidth}px`}}><div className="resp-section-pane">{index}</div>
-          <div className="resp-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={indexWidth} tabIndex={0} onPointerDown={beginIndexResize} onDoubleClick={()=>setIndexWidth(300)} onKeyDown={e=>{if(e.key==='ArrowLeft')setIndexWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setIndexWidth(x=>Math.min(520,x+20));if(e.key==='Home')setIndexWidth(300);}}><span/></div>
+          <div className="resp-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={indexWidth} tabIndex={0} onPointerDown={beginIndexResize} onDoubleClick={()=>setIndexWidth(DEFAULT_INDEX_WIDTH)} onKeyDown={e=>{if(e.key==='ArrowLeft')setIndexWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setIndexWidth(x=>Math.min(520,x+20));if(e.key==='Home')setIndexWidth(DEFAULT_INDEX_WIDTH);}}><span/></div>
           <div className="resp-question-pane resp-question-pane--review">
-            <span className="eyebrow">Review</span><p className="question-text">Ready to submit?</p>
-            {secState.map(({ s, qs, k }) => <div className="score-row score-row--compact" key={s.id}><span>{s.code ? s.code + ' · ' : ''}{s.name}</span><b className="mono">{k}/{qs.length}</b></div>)}
+            <span className="section-index-label review-index-label">Review</span><p className="question-text">Ready to submit?</p>
+            {secState.map(({ s, qs, k }) => <div className="review-summary-row" key={s.id}>
+              <span className="review-summary-row__name">{s.name}</span>
+              <div className="review-summary-track" role="img" aria-label={`${k} of ${qs.length} answered`}>
+                <i style={{ left: `${qs.length ? (k / qs.length) * 100 : 0}%` }} />
+              </div>
+              <b className="review-summary-row__count mono">{k}/{qs.length}</b>
+            </div>)}
             <div className="error-text review-error">{miss ? `${miss} required questions are unanswered.` : ''}</div>
             <div className="nav-row"><button className="link-btn" onClick={() => { setMode('ask'); setCur(Q.length - 1); }}>← Back</button><button className="btn-solid" onClick={submit}>Submit response</button></div>
           </div>
@@ -220,7 +233,7 @@ export default function Fill() {
   return (
      <>{top}<div className="page respondent-page">{progress}
       <div className="resp-layout" style={{'--resp-index-width':`${indexWidth}px`}}><div className="resp-section-pane">{index}</div>
-        <div className="resp-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={indexWidth} tabIndex={0} onPointerDown={beginIndexResize} onDoubleClick={()=>setIndexWidth(300)} onKeyDown={e=>{if(e.key==='ArrowLeft')setIndexWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setIndexWidth(x=>Math.min(520,x+20));if(e.key==='Home')setIndexWidth(300);}}><span/></div>
+        <div className="resp-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={indexWidth} tabIndex={0} onPointerDown={beginIndexResize} onDoubleClick={()=>setIndexWidth(DEFAULT_INDEX_WIDTH)} onKeyDown={e=>{if(e.key==='ArrowLeft')setIndexWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setIndexWidth(x=>Math.min(520,x+20));if(e.key==='Home')setIndexWidth(DEFAULT_INDEX_WIDTH);}}><span/></div>
         <div className="resp-question-pane">
           {d.readOnly && <p className="error-text">This form is closed. Your answers are read-only.</p>}
           <div className="toggle-row">

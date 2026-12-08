@@ -85,6 +85,8 @@ class SecurityRulesTest {
     mvc.perform(post("/api/admin/respondents/2/temporary-password")
         .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT"))))
       .andExpect(status().isForbidden());
+    mvc.perform(post("/api/admin/respondents/import").with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT"))))
+      .andExpect(status().isForbidden());
   }
 
   @Test void publicRespondentRegistrationIsDisabled() throws Exception {

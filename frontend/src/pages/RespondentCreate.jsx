@@ -1,13 +1,19 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, fmt, toast } from '../components.jsx';
+import TableScroll from '../components/TableScroll.jsx';
 
 export default function RespondentCreate() {
+  const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '' });
   const [credential, setCredential] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [file, setFile] = useState(null);
+  const [importErrors, setImportErrors] = useState([]);
+  const [importError, setImportError] = useState('');
+  const [importing, setImporting] = useState(false);
 
   const create = async (event) => {
     event.preventDefault();
@@ -33,6 +39,26 @@ export default function RespondentCreate() {
     }
   };
 
+  const importCsv = async (event) => {
+    event.preventDefault();
+    setImportErrors([]);
+    setImportError('');
+    if (!file) { setImportError('Choose a CSV file.'); return; }
+    setImporting(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const { data } = await api.post('/admin/respondents/import', body);
+      navigate('/admin/respondents', { state: { importedRespondents: data.respondents } });
+    } catch (cause) {
+      const details = cause.response?.data?.importErrors;
+      if (Array.isArray(details)) setImportErrors(details);
+      else setImportError(msg(cause));
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <>
       <AdminBar active="respondents" />
@@ -45,39 +71,87 @@ export default function RespondentCreate() {
           <Link className="link-btn" to="/admin/respondents">Back to respondents</Link>
         </div>
 
-        {credential ? (
-          <section className="respondent-create-success" aria-live="polite">
-            <div className="respondent-create-success__heading">
-              <span className="status-dot status-dot--ok" aria-hidden="true" />
-              <div>
-                <h2 className="h3">Account created</h2>
-                <p className="muted">{credential.name} can sign in with this temporary password. They must choose a new password on first sign in.</p>
-              </div>
+        <div className="respondent-create-options">
+          <section className="respondent-create-method" aria-labelledby="respondent-manual-title">
+            <div className="respondent-create-method__heading">
+              <span className="eyebrow">Manual</span>
+              <h2 id="respondent-manual-title" className="h3">Create one account</h2>
             </div>
-            <div className="respondent-create-success__credential">
-              <span className="field-label">Temporary password · expires {fmt(credential.temporaryPasswordExpiresAt)}</span>
-              <code className="temporary-password-value">{credential.temporaryPassword}</code>
-            </div>
-            <div className="row respondent-create-success__actions">
-              <button className="btn-solid" onClick={copy}>Copy password</button>
-              <Link className="link-btn" to="/admin/respondents">View respondent list</Link>
-              <button className="link-btn" onClick={() => setCredential(null)}>Add another</button>
-            </div>
+            {credential ? (
+              <section className="respondent-create-success" aria-live="polite">
+                <div className="respondent-create-success__heading">
+                  <span className="status-dot status-dot--ok" aria-hidden="true" />
+                  <div>
+                    <h3 className="h3">Account created</h3>
+                    <p className="muted">{credential.name} must set a new password at first sign in.</p>
+                  </div>
+                </div>
+                <div className="respondent-create-success__credential">
+                  <span className="field-label">Temporary password Â· expires {fmt(credential.temporaryPasswordExpiresAt)}</span>
+                  <code className="temporary-password-value">{credential.temporaryPassword}</code>
+                </div>
+                <div className="row respondent-create-success__actions">
+                  <button className="btn-solid" onClick={copy}>Copy password</button>
+                  <Link className="link-btn" to="/admin/respondents">Respondent list</Link>
+                  <button className="link-btn" onClick={() => setCredential(null)}>Add another</button>
+                </div>
+              </section>
+            ) : (
+              <form className="respondent-create-form" onSubmit={create}>
+                <p className="muted respondent-create-intro">Temporary passwords expire after 48 hours.</p>
+                <div className="field-grid">
+                  <label><span className="field-label">Name</span><input autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
+                  <label><span className="field-label">Email</span><input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+                </div>
+                {error && <p className="error-text respondents-error" role="alert">{error}</p>}
+                <div className="row respondent-create-actions">
+                  <button className="btn-solid" disabled={saving}>{saving ? 'Creating…' : 'Create account'}</button>
+                </div>
+              </form>
+            )}
           </section>
-        ) : (
-          <form className="respondent-create-form" onSubmit={create}>
-            <p className="muted respondent-create-intro">Create a respondent account. Share the temporary password directly; it expires in 48 hours.</p>
-            <div className="field-grid">
-              <label><span className="field-label">Name</span><input autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
-              <label><span className="field-label">Email</span><input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+
+          <section className="respondent-create-method" aria-labelledby="respondent-bulk-import-title">
+            <div className="respondent-create-method__heading">
+              <span className="eyebrow">CSV import</span>
+              <h2 id="respondent-bulk-import-title" className="h3">Create several accounts</h2>
             </div>
-            {error && <p className="error-text respondents-error" role="alert">{error}</p>}
-            <div className="row respondent-create-actions">
-              <button className="btn-solid" disabled={saving}>{saving ? 'Creating…' : 'Create account'}</button>
-              <span className="muted">You can find the temporary password in the Respondents table.</span>
-            </div>
-          </form>
-        )}
+            <form className="respondent-import-form" onSubmit={importCsv}>
+              <p className="muted respondent-create-intro">Name and email columns accept common header variants. Extra columns are ignored.</p>
+              <span className="field-label">CSV file</span>
+              <label className="respondent-import-file-control" htmlFor="respondent-csv">
+                <input id="respondent-csv" type="file" aria-label="CSV file" accept=".csv,text/csv" onChange={event => {
+                  setFile(event.target.files?.[0] || null);
+                  setImportErrors([]);
+                  setImportError('');
+                }} />
+                <span className="respondent-import-file-control__action">Choose CSV</span>
+                <span className="respondent-import-file-control__name mono muted">{file?.name || 'No file chosen'}</span>
+              </label>
+              {importError && <p className="error-text respondents-error" role="alert">{importError}</p>}
+              {importErrors.length > 0 && <section className="respondent-import-results" aria-labelledby="respondent-import-results-title" role="alert">
+                <div className="respondent-import-results__heading">
+                  <h3 id="respondent-import-results-title" className="h3">Import not completed</h3>
+                  <span className="mono is-bad">{importErrors.length} {importErrors.length === 1 ? 'issue' : 'issues'}</span>
+                </div>
+                <TableScroll label="CSV import errors">
+                  <table className="table respondent-import-table">
+                    <thead><tr><th>Row</th><th>Column</th><th>Problem</th></tr></thead>
+                    <tbody>{importErrors.map((item, index) => <tr key={`${item.row}-${item.column}-${index}`}>
+                      <td className="mono">{item.row ?? '—'}</td>
+                      <td>{item.column || 'CSV'}</td>
+                      <td className="table-prose">{item.message}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </TableScroll>
+                <p className="muted respondent-import-results__note">Nothing was created. Fix these rows and try again.</p>
+              </section>}
+              <div className="row respondent-create-actions">
+                <button className="btn-solid" disabled={importing || !file}>{importing ? 'Importing…' : 'Import respondents'}</button>
+              </div>
+            </form>
+          </section>
+        </div>
       </main>
     </>
   );

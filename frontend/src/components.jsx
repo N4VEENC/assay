@@ -33,15 +33,17 @@ export function DD({ value, items, onChange, label, ariaLabel, triggerText, trig
 
 export const fmt = (d, options) => (d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', ...options }) : '—');
 
-export function AdminBar({ id, active }) {
+export function AdminBar({ id, active, onNavigate }) {
   const { user, logout } = useAuth();
+  const navigate = (event) => onNavigate?.(event);
   return (
     <div className="topbar">
       <div className="brand">assay<i>.</i></div>
-      <Link className={'topbar__tab' + (active === 'forms' ? ' is-active' : '')} to="/admin/forms">Forms</Link>
-      <Link className={'topbar__tab' + (active === 'respondents' ? ' is-active' : '')} to="/admin/respondents">Respondents</Link>
-      {id && <Link className={'topbar__tab' + (active === 'builder' ? ' is-active' : '')} to={`/admin/forms/${id}/builder`}>Builder</Link>}
-      {id && <Link className={'topbar__tab' + (active === 'responses' ? ' is-active' : '')} to={`/admin/forms/${id}/responses`}>Responses</Link>}
+      <Link className={'topbar__tab' + (active === 'forms' ? ' is-active' : '')} to="/admin/forms" onClick={navigate}>Forms</Link>
+      <Link className={'topbar__tab' + (active === 'respondents' ? ' is-active' : '')} to="/admin/respondents" onClick={navigate}>Respondents</Link>
+      {id && <Link className={'topbar__tab' + (active === 'builder' ? ' is-active' : '')} to={`/admin/forms/${id}/builder`} onClick={navigate}>Builder</Link>}
+      {id && <Link className={'topbar__tab' + (active === 'audience' ? ' is-active' : '')} to={`/admin/forms/${id}/audience`} onClick={navigate}>Audience</Link>}
+      {id && <Link className={'topbar__tab' + (active === 'responses' ? ' is-active' : '')} to={`/admin/forms/${id}/responses`} onClick={navigate}>Responses</Link>}
       <span className="spacer" />
       <span className="eyebrow">{user?.name} · Admin</span>
       <button className="link-btn" onClick={logout}>Sign out</button>

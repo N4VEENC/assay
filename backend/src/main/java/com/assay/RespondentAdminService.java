@@ -4,8 +4,10 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -72,6 +74,33 @@ class RespondentAdminService {
     if (cleanEmail.length() > 255 || !cleanEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw Util.err(400, "Enter a valid email address");
     if (!db.queryForList("SELECT id FROM users WHERE email_normalized=?", cleanEmail).isEmpty()) throw Util.err(409, "An account with this email already exists");
     return createWithTemporaryPassword(cleanName, cleanEmail);
+  }
+
+  @Transactional
+  Map<String, Object> importCsv(String csv) {
+    RespondentCsvImporter.Parsed parsed = RespondentCsvImporter.parse(csv);
+    Set<String> emailSet = new LinkedHashSet<>();
+    parsed.candidates().forEach(candidate -> emailSet.add(candidate.email()));
+    Set<String> existingEmails = new LinkedHashSet<>();
+    if (!emailSet.isEmpty()) {
+      String placeholders = String.join(",", java.util.Collections.nCopies(emailSet.size(), "?"));
+      existingEmails.addAll(db.queryForList("SELECT email_normalized FROM users WHERE email_normalized IN (" + placeholders + ")",
+          String.class, emailSet.toArray()));
+    }
+    List<Map<String, Object>> errors = RespondentCsvImporter.existingEmailErrors(parsed, existingEmails, parsed.errors());
+    if (!errors.isEmpty()) throw new RespondentImportFailed(errors);
+    if (parsed.entries().isEmpty()) throw new RespondentImportFailed(List.of(Map.of("row", 1, "column", "File", "message", "File has no respondent rows")));
+
+    List<Map<String, Object>> created = new java.util.ArrayList<>();
+    for (RespondentCsvImporter.Entry entry : parsed.entries()) {
+      Map<String, Object> account = createWithTemporaryPassword(entry.name(), entry.email());
+      Map<String, Object> summary = new java.util.LinkedHashMap<>();
+      summary.put("id", account.get("id"));
+      summary.put("name", account.get("name"));
+      summary.put("email", account.get("email"));
+      created.add(summary);
+    }
+    return Map.of("count", created.size(), "respondents", created);
   }
 
   @Transactional

@@ -71,6 +71,17 @@ class RespondentAdminServiceTest {
     verifyNoInteractions(passwords);
   }
 
+  @Test void csvValidationErrorsCreateNoAccounts() {
+    when(db.queryForList(anyString(), eq(String.class), any(Object[].class))).thenReturn(List.of());
+    String csv = "Name,Email ID\nRavi,ravi@example.com\nRavi Duplicate,RAVI@example.com\n";
+
+    RespondentImportFailed error = assertThrows(RespondentImportFailed.class, () -> service.importCsv(csv));
+
+    assertTrue(error.errors.stream().anyMatch(item -> item.get("message").toString().contains("Duplicate in this file")));
+    verifyNoInteractions(passwords);
+    verify(db, org.mockito.Mockito.never()).update(any(PreparedStatementCreator.class), any(KeyHolder.class));
+  }
+
   @Test void regeneratingPasswordRequiresChangeAndRevokesRefreshTokens() {
     when(db.queryForList("SELECT id,name,email FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", 41L))
         .thenReturn(List.of(Map.of("id", 41L, "name", "Ravi Patel", "email", "ravi@example.com")));

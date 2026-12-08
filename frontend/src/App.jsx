@@ -5,6 +5,7 @@ import { getLayoutScale } from './components.jsx';
 import Login from './pages/Login.jsx';
 import Forms from './pages/Forms.jsx';
 import Builder from './pages/Builder.jsx';
+import Audience from './pages/Audience.jsx';
 import Landing from './pages/Landing.jsx';
 import Fill from './pages/Fill.jsx';
 import { Responses, Person } from './pages/Responses.jsx';
@@ -144,6 +145,7 @@ export default function App() {
       <Route path="/admin/respondents" element={<Guard role="ADMIN"><Respondents /></Guard>} />
       <Route path="/admin/respondents/new" element={<Guard role="ADMIN"><RespondentCreate /></Guard>} />
       <Route path="/admin/forms/:id/builder" element={<Guard role="ADMIN"><Builder /></Guard>} />
+      <Route path="/admin/forms/:id/audience" element={<Guard role="ADMIN"><Audience /></Guard>} />
       <Route path="/admin/forms/:id/responses" element={<Guard role="ADMIN"><Responses /></Guard>} />
       <Route path="/admin/forms/:id/responses/:sid" element={<Guard role="ADMIN"><Person /></Guard>} />
       <Route path="/fill/:id" element={<Guard role="RESPONDENT"><Fill /></Guard>} />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, fmt, toast } from '../components.jsx';
 import { RecordActions, RecordDialog } from '../components/AdminRecordActions.jsx';
@@ -20,6 +20,10 @@ const respondentSorts = [
 ];
 
 export function Respondents() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const importedRespondents = Array.isArray(location.state?.importedRespondents) ? location.state.importedRespondents : null;
+  const importedIds = new Set((importedRespondents || []).map(row => row.id));
   const [rows, setRows] = useState(null);
   const [query, setQuery] = useState('');
   const [revealed, setRevealed] = useState({});
@@ -133,6 +137,7 @@ export function Respondents() {
   };
 
   const visibleRows = rows?.filter(row => disabled || status === 'All statuses' || accountStatus(row) === status)
+    .filter(row => !importedRespondents || importedIds.has(row.id))
     .sort(respondentSorts.find(item => item.value === sort).compare);
   const filtering = query.trim() || (!disabled && status !== 'All statuses');
 
@@ -146,6 +151,10 @@ export function Respondents() {
           {!disabled && <AdminListFilter type="status" label="Status" defaultValue="All statuses" value={status} items={accountStatuses} onChange={setStatus} />}
           <AdminListFilter type="sort" label="Sort" defaultValue="name" value={sort} items={respondentSorts} onChange={setSort} />
         </AdminListToolbar>
+        {importedRespondents && <div className="respondent-import-summary" role="status">
+          <span>{importedRespondents.length} {importedRespondents.length === 1 ? 'respondent' : 'respondents'} imported. Temporary passwords are masked below.</span>
+          <button className="link-btn" onClick={() => navigate('/admin/respondents', { replace: true, state: null })}>Show all respondents</button>
+        </div>}
         {error && <p className="error-text respondents-error">{error}</p>}
         {visibleRows === undefined ? <p className="muted">Loading</p> : visibleRows.length === 0 ? (
           <p className="respondents-empty muted">{filtering ? 'No respondents match these filters.' : disabled ? 'No disabled respondents.' : 'No active respondents.'}</p>

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, DD, getLayoutScale, Switch, toast } from '../components.jsx';
-import RespondentPicker from '../components/RespondentPicker.jsx';
 import TableScroll from '../components/TableScroll.jsx';
 
 const types = [
@@ -25,15 +24,12 @@ const toDateTimeLocal = (value) => {
 export default function Builder() {
   const { id } = useParams();
   const [d,setD] = useState(null), [section,setSection] = useState(null), [question,setQuestion] = useState(null), [sideWidth,setSideWidth] = useState(310);
-  const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null),[invitees,setInvitees]=useState([]),[respondents,setRespondents]=useState([]),[assignmentsLoaded,setAssignmentsLoaded]=useState(false);
+  const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const savedTitle = useRef('');
   const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;const opensAt=r.data.version?.opensAt||r.data.form?.opensAt||'';const expiresAt=r.data.version?.expiresAt||r.data.form?.expiresAt||'';setD({...r.data,opensAt:toDateTimeLocal(opensAt)});setExp(toDateTimeLocal(expiresAt));setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
   useEffect(()=>{load();},[id]);
-  const refreshRespondents=async()=>{try{const r=await api.get('/admin/respondents');setRespondents(r.data);setInvitees((current)=>current.map((person)=>r.data.find((user)=>user.email.toLowerCase()===person.email.toLowerCase())||person));toast('Respondent list refreshed');}catch(e){toast(msg(e));}};
-  const loadAssignments=async()=>{setAssignmentsLoaded(false);try{const [a,u]=await Promise.all([api.get(`/forms/${id}/assignments`),api.get('/admin/respondents')]);setRespondents(u.data);setInvitees(a.data.map((item)=>{const user=u.data.find(x=>x.email.toLowerCase()===item.email.toLowerCase());return user?{...user,registered:true}:{id:`legacy-${item.email}`,name:item.email,email:item.email,registered:item.registered};}));setAssignmentsLoaded(true);}catch(e){toast(msg(e));}};
-  useEffect(()=>{if(drawer)loadAssignments();},[drawer,id]);
   const selected=d?.sections.find(s=>s.id===section);
   const mutate = async (request, successMessage) => {
     try {
@@ -104,9 +100,7 @@ export default function Builder() {
       setSavingDraft(false);
     }
   };
-  const saveAssignments=()=>api.put(`/forms/${id}/assignments`,{emails:invitees.map((person)=>person.email)});
-  const saveInvitees=async()=>{try{await saveAssignments();toast('Respondents saved');await loadAssignments();}catch(e){toast(msg(e));}};
-  const publish=async()=>{try{await saveAssignments();const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();await loadAssignments();}catch(e){toast(msg(e));}};
+  const publish=async()=>{try{const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();}catch(e){toast(msg(e));}};
   const unpublish=async()=>{try{await api.post(`/forms/${id}/unpublish`);setD((old)=>old?{...old,form:{...old.form,storedStatus:'CLOSED',displayStatus:'CLOSED'}}:old);toast('Form unpublished. The share link is now closed.');await load();}catch(e){toast(msg(e));}};
   const reorder=async(type,parentId,items,from,to)=>{const group=`${type}-${parentId??'all'}`,before=new Map([...document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)].map(el=>[el.dataset.flipItem,el.getBoundingClientRect().top]));const next=[...items];const [x]=next.splice(from,1);next.splice(to,0,x);setD((old)=>({...old,sections:type==='SECTIONS'?next:old.sections.map(s=>s.id===parentId?{...s,[type==='DIMENSIONS'?'dimensions':'questions']:next}:s)}));requestAnimationFrame(()=>{for(const el of document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)){const delta=(before.get(el.dataset.flipItem)||el.getBoundingClientRect().top)-el.getBoundingClientRect().top;if(delta){el.style.transition='transform 0s';el.style.transform=`translateY(${delta/getLayoutScale()}px)`;requestAnimationFrame(()=>{el.style.transition='transform 280ms var(--ease)';el.style.transform='';});}}});try{await api.put(`/forms/${id}/order`,{type,parentId,ids:next.map(x=>x.id)});await load();}catch(e){toast(msg(e));await load();}};
   const copy = async () => {
@@ -183,13 +177,9 @@ export default function Builder() {
         <label><span className="field-label">Opens at (optional)</span><input type="datetime-local" value={d.opensAt||''} onChange={e=>setD({...d,opensAt:e.target.value})}/></label>
         <label><span className="field-label">Expires</span><input type="datetime-local" value={exp} onChange={e=>setExp(e.target.value)}/></label>
       </div>
-      <section className="drawer-assignment-section">
-        <div className="assignment-picker-heading"><p className="muted">Choose existing accounts. Leave this list empty to allow anyone with the link.</p></div>
-        <RespondentPicker options={respondents} selected={invitees} onChange={setInvitees}/>
-        <div className="row drawer-assignment-actions"><button className="link-btn" onClick={refreshRespondents}>Refresh list</button><button className="link-btn" disabled={!assignmentsLoaded} onClick={saveInvitees}>Save respondents</button></div>
-      </section>
+      <section className="drawer-audience-link"><p className="muted">Manage respondents in <Link className="link-btn" to={`/admin/forms/${id}/audience`}>Audience</Link>.</p></section>
       {link&&<section className="drawer-link-section"><label className="field-label" htmlFor="published-form-link">Link</label><div className="drawer-link-row"><input id="published-form-link" className="drawer-link-input" readOnly value={link}/><button className="link-btn" onClick={copy}>Copy</button></div>{d.form.displayStatus==='CLOSED'&&<p className="drawer-closed-status" role="status"><span className="status-dot status-dot--bad" aria-hidden="true"/>Form unpublished. This link is closed.</p>}</section>}
-      <div className="drawer-actions"><button className="btn-solid" disabled={!assignmentsLoaded} onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish'}</button>{link&&<div className="row drawer-secondary-actions">{d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);}, 'New link generated')}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a></div>}</div>
+      <div className="drawer-actions"><button className="btn-solid" onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish'}</button>{link&&<div className="row drawer-secondary-actions">{d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);}, 'New link generated')}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a></div>}</div>
     </div></div>}
   </>;
 }
