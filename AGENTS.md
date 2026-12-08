@@ -8,7 +8,7 @@
 5. `sample/QE_Assessment_PreRead_Questionnaire_App_Leads.csv` (the exact import format)
 
 ## Stack lock (do not add anything else without asking)
-- Backend: Java 17, Spring Boot 3.3.x, Maven, Spring Web, Spring Security with JWT (oauth2-resource-server + Nimbus), Spring Data JPA, JdbcTemplate (CSV import), MySQL 8. No Docker, no Spring Batch, no Flyway, no Lombok, no MapStruct, no Swagger.
+- Backend: Java 21, Spring Boot 3.3.x, Maven, Spring Web, Spring Security with JWT (oauth2-resource-server + Nimbus), Spring Data JPA, JdbcTemplate (CSV import), MySQL 8. No Docker, no Spring Batch, no Flyway, no Lombok, no MapStruct, no Swagger.
 - Frontend: React 18 + plain JavaScript (no TypeScript), Vite, React Router, Axios. No UI kit, no Tailwind, no state or chart or drag-and-drop libraries.
 - Keep the database portable to PostgreSQL: no ENUM, no vendor functions, no stored procedures.
 

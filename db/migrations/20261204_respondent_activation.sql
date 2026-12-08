@@ -1,1 +1,0 @@
-ALTER TABLE users ADD COLUMN activated_at TIMESTAMP(6) NULL;

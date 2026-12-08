@@ -2,7 +2,7 @@
 
 ## Before you start
 
-Install JDK 17, Node.js 18+, and MySQL 8. Maven does not need to be installed globally: the backend includes a wrapper that downloads Apache Maven 3.9.9 on first use. Run the commands below in PowerShell from the project folder unless a step says otherwise. On macOS/Linux, use `./mvnw` in place of `mvnw.cmd`.
+Install JDK 21, Node.js 18+, and MySQL 8. Maven does not need to be installed globally: the backend includes a wrapper that downloads Apache Maven 3.9.9 on first use. Run the commands below in PowerShell from the project folder unless a step says otherwise. On macOS/Linux, use `./mvnw` in place of `mvnw.cmd`.
 
 MySQL defaults are already set in `backend/src/main/resources/application.yml`:
 
@@ -33,29 +33,11 @@ From the project folder, load the schema:
 cmd /c "mysql -u root -p assay < db\schema.sql"
 ```
 
-Enter `password@1234` when prompted. If you created the database in Workbench, open `db/schema.sql`, select `assay`, and run the file once.
+Enter `password@1234` when prompted. If you created the database in MySQL Workbench, open `db/schema.sql`, select `assay`, and run the file once.
 
-If the `assay` database already exists, apply the respondent temporary-password migration once:
+`db/schema.sql` is the complete current database schema. Use it for a new database; there is no separate migration folder.
 
-```powershell
-cmd /c "mysql -u root -p assay < db\migrations\20261201_respondent_temporary_password.sql"
-```
-
-This adds the first-login password-change flag and temporary-password expiry columns.
-
-For an existing database that lacks `users.activated_at`, apply the activation timestamp migration once:
-
-```powershell
-cmd /c "mysql -u root -p assay < db\migrations\20261204_respondent_activation.sql"
-```
-
-For an existing database that lacks `users.temporary_password_ciphertext`, apply the temporary password storage migration once:
-
-```powershell
-cmd /c "mysql -u root -p assay < db\migrations\20261207_recoverable_temporary_password.sql"
-```
-
-The admin Respondents table can retrieve temporary passwords issued after this migration. Older pending passwords need to be regenerated if the admin no longer has them. The encryption key is derived from `JWT_SECRET`. Keep that secret stable while temporary passwords are pending, or regenerate them after rotating it.
+The admin Respondents table can retrieve temporary passwords issued after schema setup. Older pending passwords need to be regenerated if the admin no longer has them. The encryption key is derived from `JWT_SECRET`. Keep that secret stable while temporary passwords are pending, or regenerate them after rotating it.
 
 ## 2. Start the backend
 

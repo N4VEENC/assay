@@ -4,9 +4,9 @@
   <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.3.5</version><relativePath/></parent>
   <groupId>com.assay</groupId><artifactId>assay</artifactId><version>0.1.0</version>
   <properties>
-    <!-- Build with JDK 17, such as Microsoft OpenJDK 17.0.21.1+2.
-         Set JAVA_HOME before launching Maven so Spring Boot's plugin also runs on Java 17. -->
-    <java.version>17</java.version>
+    <!-- Build with JDK 21.
+         Set JAVA_HOME before launching Maven so Spring Boot's plugin runs with JDK 21. -->
+    <java.version>21</java.version>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>

@@ -3,7 +3,7 @@
 | Item | Decision |
 |---|---|
 | Frontend | React 18, plain JavaScript, Vite, React Router, Axios. Plain CSS from `design/design-system.css`. |
-| Backend | Java 17, Spring Boot 3.3.x, Maven (wrapper), Spring Web, Spring Security, Spring Data JPA, JdbcTemplate |
+| Backend | Java 21, Spring Boot 3.3.x, Maven (wrapper), Spring Web, Spring Security, Spring Data JPA, JdbcTemplate |
 | Database | MySQL 8 (installed locally or portable ZIP; no Docker). Schema from `db/schema.sql`, applied manually. JPA `ddl-auto=validate`. Must stay portable to PostgreSQL. |
 | Auth | Spring Security, stateless JWT. Email + password only. |
 | Hosting | Local development first: API `http://localhost:8080`, web `http://localhost:5173` |
@@ -45,4 +45,4 @@ Columns: `Q_ID, Section, Dimension, Question, Response_Type, Response_Options, E
 Only options with a score count. A scored question's score is the selected option's score; `Don't know` is excluded. Section and dimension scores are the average of the scored answers (range 1 to 4). Default target 3.0 (stored in `settings_json.target`). In the sample sheet only the 18 Scale 1-4 questions are scored.
 
 ## Constraints
-No Docker. Java 17. Only the libraries listed above. Works on Chrome and Edge. The UI must follow `docs/04`.
+No Docker. Java 21. Only the libraries listed above. Works on Chrome and Edge. The UI must follow `docs/04`.
