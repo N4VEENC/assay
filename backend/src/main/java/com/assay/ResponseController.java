@@ -1,17 +1,29 @@
 package com.assay;
 
-import java.util.*;
-import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/forms/{fid}")
@@ -33,6 +45,49 @@ class ResponseController {
     for (Map<String, Object> m : list) {
       long d = ((Number) m.get("answeredCount")).longValue(), t = ((Number) m.get("totalCount")).longValue();
       m.put("progressPct", t == 0 ? 0 : Math.round(d * 100.0 / t));
+      m.put("isAssigned", false);
+    }
+
+    Set<String> submissionEmails = list.stream()
+      .map(m -> Objects.toString(m.get("email"), "").toLowerCase())
+      .filter(email -> !email.isEmpty())
+      .collect(Collectors.toSet());
+
+    List<Map<String, Object>> assignments = db.queryForList(
+      "SELECT fa.email,u.id AS userId,u.name FROM form_assignments fa "
+      + "LEFT JOIN users u ON u.email_normalized=fa.email AND u.role='RESPONDENT' "
+      + "WHERE fa.form_id=? ORDER BY fa.email", fid);
+
+    Map<String, Object> cv = db.queryForMap("SELECT id,version_no AS versionNo FROM form_versions WHERE id=?", current);
+    int tqForCurrent = db.queryForObject("SELECT COUNT(*) FROM questions WHERE version_id=?", Integer.class, current);
+
+    for (Map<String, Object> m : list) {
+      String email = Objects.toString(m.get("email"), "").toLowerCase();
+      if (!email.isEmpty() && assignments.stream().anyMatch(assignment -> email.equals(Objects.toString(assignment.get("email"), "").toLowerCase()))) {
+        m.put("isAssigned", true);
+      }
+    }
+
+    for (Map<String, Object> assignment : assignments) {
+      String email = Objects.toString(assignment.get("email"), "").trim().toLowerCase();
+      if (submissionEmails.contains(email)) continue;
+      Map<String, Object> notStarted = new LinkedHashMap<>();
+      notStarted.put("submissionId", null);
+      notStarted.put("versionId", cv.get("id"));
+      notStarted.put("userId", assignment.get("userId"));
+      notStarted.put("name", assignment.get("name") == null ? email : assignment.get("name"));
+      notStarted.put("email", email);
+      notStarted.put("versionNo", cv.get("versionNo"));
+      notStarted.put("status", "NOT_STARTED");
+      notStarted.put("displayStatus", "NOT_STARTED");
+      notStarted.put("answeredCount", 0);
+      notStarted.put("totalCount", tqForCurrent);
+      notStarted.put("progressPct", 0);
+      notStarted.put("score", null);
+      notStarted.put("submittedAt", null);
+      notStarted.put("lastSavedAt", null);
+      notStarted.put("isAssigned", true);
+      list.add(notStarted);
     }
     Map<String, Object> f = db.queryForMap("SELECT f.id,f.title,COALESCE(pv.version_no,dv.version_no,1) AS versionNo,COALESCE(f.published_version_id,(SELECT MAX(v.id) FROM form_versions v WHERE v.form_id=f.id)) AS versionId FROM forms f LEFT JOIN form_versions pv ON pv.id=f.published_version_id LEFT JOIN form_versions dv ON dv.form_id=f.id AND dv.status='DRAFT' WHERE f.id=?", fid);
     long vid=current;f.remove("versionId");

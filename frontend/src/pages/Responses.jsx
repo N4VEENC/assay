@@ -27,11 +27,11 @@ export function Responses() {
           <thead><tr><th>Respondent</th><th>Status</th><th>Progress</th><th>Score</th><th>Submitted</th><th></th></tr></thead>
           <tbody>
             {!d && <tr><td className="muted" colSpan="6">Loading</td></tr>}
-            {d&&respondentRows.length === 0 && <tr><td className="muted" colSpan="6">No responses for this version.</td></tr>}
+            {d&&respondentRows.length === 0 && <tr><td className="muted" colSpan="6">No assigned or responding respondents for this version.</td></tr>}
             {respondentRows.map((r) => (
-              <tr key={r.submissionId} className={r.status === 'SUBMITTED' ? 'is-click' : undefined} onClick={r.status === 'SUBMITTED' ? () => nav(`/admin/forms/${id}/responses/${r.submissionId}`) : undefined}>
+              <tr key={r.submissionId ?? `assigned-${r.email}`} className={r.status === 'SUBMITTED' ? 'is-click' : undefined} onClick={r.status === 'SUBMITTED' ? () => nav(`/admin/forms/${id}/responses/${r.submissionId}`) : undefined}>
                 <td><b className="table-identity" title={r.name}>{r.name}</b><span className="muted mono table-identity" title={r.email}>{r.email} · v{r.versionNo}</span></td>
-                <td><i className={'status-dot' + (r.status === 'SUBMITTED' ? ' status-dot--ok' : '')} />{r.status === 'SUBMITTED' ? 'Submitted' : r.displayStatus === 'INCOMPLETE' ? 'Incomplete' : 'In progress'}</td>
+                <td><i className={'status-dot' + (r.status === 'SUBMITTED' ? ' status-dot--ok' : r.status === 'NOT_STARTED' ? ' status-dot--warn' : '')} />{r.status === 'SUBMITTED' ? 'Submitted' : r.status === 'NOT_STARTED' ? 'Not responded' : r.displayStatus === 'INCOMPLETE' ? 'Incomplete' : 'In progress'}</td>
                 <td className="num">{r.answeredCount}/{r.totalCount} · {r.progressPct}%<div className="line-bar"><span className="line-bar__fill" style={{ width: r.progressPct + '%' }} /></div></td>
                 <td className="num">{r.score ?? '—'}</td>
                 <td className="num">{fmt(r.submittedAt)}</td>

@@ -14,6 +14,13 @@ const has = (value,key) => Object.prototype.hasOwnProperty.call(value,key);
 const toValidation = (v) => !v ? 'none' : v.requireComment ? 'requireComment' : has(v,'minLength') ? 'minLength' : has(v,'maxLength') ? 'maxLength' : has(v,'min') || has(v,'max') ? 'number' : v.emailFormat ? 'email' : has(v,'minDate') || has(v,'maxDate') ? 'date' : 'none';
 const validationsFor = (type) => validations.filter(({value}) => value==='none'||value==='requireComment'||(['SHORT','LONG','EMAIL'].includes(type)&&['minLength','maxLength'].includes(value))||(type==='NUMBER'&&value==='number')||(type==='EMAIL'&&value==='email')||(type==='DATE'&&value==='date'));
 const validationValue = (kind) => kind==='none'?null:kind==='requireComment'?{requireComment:true}:kind==='email'?{emailFormat:true}:kind==='minLength'?{minLength:0}:kind==='maxLength'?{maxLength:500}:kind==='number'?{min:0,max:100}:{minDate:null,maxDate:null};
+const toDateTimeLocal = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (number) => String(number).padStart(2,'0');
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
 
 export default function Builder() {
   const { id } = useParams();
@@ -22,7 +29,7 @@ export default function Builder() {
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const savedTitle = useRef('');
-  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;setD(r.data);setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
+  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;const opensAt=r.data.version?.opensAt||r.data.form?.opensAt||'';const expiresAt=r.data.version?.expiresAt||r.data.form?.expiresAt||'';setD({...r.data,opensAt:toDateTimeLocal(opensAt)});setExp(toDateTimeLocal(expiresAt));setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
   useEffect(()=>{load();},[id]);
   const refreshRespondents=async()=>{try{const r=await api.get('/admin/respondents');setRespondents(r.data);setInvitees((current)=>current.map((person)=>r.data.find((user)=>user.email.toLowerCase()===person.email.toLowerCase())||person));toast('Respondent list refreshed');}catch(e){toast(msg(e));}};
   const loadAssignments=async()=>{setAssignmentsLoaded(false);try{const [a,u]=await Promise.all([api.get(`/forms/${id}/assignments`),api.get('/admin/respondents')]);setRespondents(u.data);setInvitees(a.data.map((item)=>{const user=u.data.find(x=>x.email.toLowerCase()===item.email.toLowerCase());return user?{...user,registered:true}:{id:`legacy-${item.email}`,name:item.email,email:item.email,registered:item.registered};}));setAssignmentsLoaded(true);}catch(e){toast(msg(e));}};
@@ -177,7 +184,7 @@ export default function Builder() {
         <label><span className="field-label">Expires</span><input type="datetime-local" value={exp} onChange={e=>setExp(e.target.value)}/></label>
       </div>
       <section className="drawer-assignment-section">
-        <div className="assignment-picker-heading"><p className="muted">Choose existing accounts. Leave this list empty to allow anyone with the link.</p><a className="link-btn" href="/admin/respondents/new" target="_blank" rel="noreferrer">+ Create respondent account</a></div>
+        <div className="assignment-picker-heading"><p className="muted">Choose existing accounts. Leave this list empty to allow anyone with the link.</p></div>
         <RespondentPicker options={respondents} selected={invitees} onChange={setInvitees}/>
         <div className="row drawer-assignment-actions"><button className="link-btn" onClick={refreshRespondents}>Refresh list</button><button className="link-btn" disabled={!assignmentsLoaded} onClick={saveInvitees}>Save respondents</button></div>
       </section>

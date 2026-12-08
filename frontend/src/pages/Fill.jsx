@@ -87,10 +87,31 @@ export default function Fill() {
       return <div className="scale-row">{Array.from({ length: hi - lo + 1 }, (_, k) => k + lo).map((n) => <button key={n} className={'choice' + (a.number !== null && a.number !== undefined && Number(a.number) === n ? ' is-selected' : '')} onClick={() => set(q, { number: n })}>{n}</button>)}</div>;
     }
     if (q.type === 'LONG') return <textarea className="long-answer-input" rows={6} placeholder="Type your answer here…" value={a.text ?? ''} onChange={(e) => set(q, { text: e.target.value })} />;
-    const t = { NUMBER: 'number', DATE: 'date', TIME: 'time', EMAIL: 'email' }[q.type] || 'text';
-    const placeholder = q.type === 'EMAIL' ? 'Enter your email address' : q.type === 'NUMBER' ? 'Enter a number' : q.type === 'DATE' ? 'Choose a date' : q.type === 'TIME' ? 'Choose a time' : 'Type your answer here…';
-    const val = q.type === 'NUMBER' ? (a.number ?? '') : q.type === 'DATE' ? (a.date ?? '') : (a.text ?? '');
-    return <>{q.type==='NUMBER'&&q.config?.allowDontKnow&&<label className="checkbox-row"><input type="checkbox" checked={a.text==='DONT_KNOW'} onChange={e=>set(q,e.target.checked?{number:null,text:'DONT_KNOW'}:{text:null})}/>Don't know</label>}<input className={q.type==='SHORT'?'short-answer-input':''} type={t} placeholder={placeholder} value={val} onChange={(e) => { const v = e.target.value; set(q, q.type === 'NUMBER' ? { number: v === '' ? null : v, text:null } : q.type === 'DATE' ? { date: v || null } : { text: v }); }} /></>;
+    if (q.type === 'NUMBER') {
+      const dontKnow = a.text === 'DONT_KNOW';
+      const min = q.validation?.min;
+      const max = q.validation?.max;
+      const range = min != null && max != null ? `${min} to ${max}` : min != null ? `Minimum ${min}` : max != null ? `Maximum ${max}` : 'Any number';
+      return <div className="number-answer-control">
+        <input
+          className="number-answer-input"
+          type="number"
+          min={min ?? undefined}
+          max={max ?? undefined}
+          step={q.validation?.integerOnly ? 1 : 'any'}
+          placeholder="Enter a number"
+          value={dontKnow ? '' : (a.number ?? '')}
+          disabled={dontKnow || d.readOnly}
+          onChange={(e) => { const v = e.target.value; set(q, { number: v === '' ? null : v, text: null }); }}
+        />
+        <div className="number-answer-meta"><span>{range}</span>{q.validation?.integerOnly && <span>Whole number</span>}</div>
+        {q.config?.allowDontKnow && <label className="checkbox-row"><input type="checkbox" checked={dontKnow} disabled={d.readOnly} onChange={(e) => set(q, e.target.checked ? { number: null, text: 'DONT_KNOW' } : { number: null, text: null })}/><span>Don't know</span></label>}
+      </div>;
+    }
+    const t = { DATE: 'date', TIME: 'time', EMAIL: 'email' }[q.type] || 'text';
+    const placeholder = q.type === 'EMAIL' ? 'Enter your email address' : q.type === 'DATE' ? 'Choose a date' : q.type === 'TIME' ? 'Choose a time' : 'Type your answer here…';
+    const val = q.type === 'DATE' ? (a.date ?? '') : (a.text ?? '');
+    return <input className={q.type==='SHORT'?'short-answer-input':''} type={t} placeholder={placeholder} value={val} onChange={(e) => { const v = e.target.value; set(q, q.type === 'DATE' ? { date: v || null } : { text: v }); }} />;
   };
 
   const block = (q, small) => {

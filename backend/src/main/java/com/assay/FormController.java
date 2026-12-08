@@ -4,15 +4,34 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/forms")
@@ -128,7 +147,7 @@ class FormController {
   private long clonePublished(long formId) {
     Map<String,Object> old = db.queryForList("SELECT id,version_no,settings_json,opens_at,expires_at FROM form_versions WHERE form_id=? AND status='PUBLISHED' ORDER BY version_no DESC LIMIT 1", formId).stream().findFirst().orElse(null);
     int next = db.queryForObject("SELECT COALESCE(MAX(version_no),0)+1 FROM form_versions WHERE form_id=?", Integer.class, formId);
-    long vid = Util.insert(db,"INSERT INTO form_versions(form_id,version_no,status,settings_json) VALUES(?,?,'DRAFT',?)",formId,next, old == null ? Importer.SETTINGS : old.get("settings_json"));
+    long vid = Util.insert(db,"INSERT INTO form_versions(form_id,version_no,status,opens_at,expires_at,settings_json) VALUES(?,?,'DRAFT',?,?,?)",formId,next, old == null ? null : old.get("opens_at"), old == null ? null : old.get("expires_at"), old == null ? Importer.SETTINGS : old.get("settings_json"));
     if (old == null) return vid;
     long oldId=((Number)old.get("id")).longValue(); Map<Long,Long> secIds=new HashMap<>(), dimIds=new HashMap<>(), qIds=new HashMap<>();
     for (Map<String,Object> s:db.queryForList("SELECT * FROM sections WHERE version_id=? ORDER BY sort_order",oldId)) secIds.put(((Number)s.get("id")).longValue(),Util.insert(db,"INSERT INTO sections(version_id,code,name,sort_order) VALUES(?,?,?,?)",vid,s.get("code"),s.get("name"),s.get("sort_order")));
