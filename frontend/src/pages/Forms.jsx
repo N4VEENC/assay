@@ -74,12 +74,13 @@ export default function Forms() {
     setChanging(true);
     setChangeError('');
     try {
-      if (archived) await api.post(`/forms/${selectedForm.id}/restore`);
+      if (selectedForm.mode === 'delete') await api.delete(`/forms/${selectedForm.id}/permanent`);
+      else if (archived) await api.post(`/forms/${selectedForm.id}/restore`);
       else await api.delete(`/forms/${selectedForm.id}`);
       setRows(current => current.filter(form => form.id !== selectedForm.id));
       setRefresh(value => value + 1);
       setSelectedForm(null);
-      toast(archived ? 'Form restored as closed' : 'Form archived');
+      toast(selectedForm.mode === 'delete' ? 'Form permanently deleted' : archived ? 'Form restored as closed' : 'Form archived');
     } catch (error) {
       setChangeError(msg(error));
     } finally {
@@ -140,7 +141,8 @@ export default function Forms() {
                 const actions = [
                   { label: 'View responses', run: () => nav(`/admin/forms/${f.id}/responses`) },
                   { label: archived ? 'View form' : 'Edit form', run: () => nav(`/admin/forms/${f.id}/builder`) },
-                  { label: archived ? 'Restore form' : 'Archive form', danger: !archived, run: () => { setChangeError(''); setSelectedForm(f); } },
+                  { label: archived ? 'Restore form' : 'Archive form', danger: !archived, run: () => { setChangeError(''); setSelectedForm({ ...f, mode: archived ? 'restore' : 'archive' }); } },
+                  ...(archived ? [{ label: 'Delete permanently', danger: true, run: () => { setChangeError(''); setSelectedForm({ ...f, mode: 'delete' }); } }] : []),
                 ];
                 return (
                   <tr key={f.id}>
@@ -171,9 +173,17 @@ export default function Forms() {
           </table>
         </TableScroll>
       </main>
-      {selectedForm && <RecordDialog title={archived ? 'Restore form?' : 'Archive form?'} confirmLabel={archived ? 'Restore form' : 'Archive form'} danger={!archived} pending={changing} error={changeError} onConfirm={changeArchiveStatus} onClose={() => setSelectedForm(null)}>
+      {selectedForm && <RecordDialog
+        title={selectedForm.mode === 'delete' ? 'Delete form permanently?' : archived ? 'Restore form?' : 'Archive form?'}
+        confirmLabel={selectedForm.mode === 'delete' ? 'Delete permanently' : archived ? 'Restore form' : 'Archive form'}
+        danger={selectedForm.mode === 'delete' || !archived}
+        pending={changing} error={changeError} onConfirm={changeArchiveStatus} onClose={() => setSelectedForm(null)}>
         <p className="admin-record-dialog-subject"><strong>{selectedForm.title}</strong></p>
-        <p className="muted">{archived ? 'The form returns to the active list as closed. Publish it when you’re ready to accept responses.' : 'The share link closes and respondents lose access. You can still view and export past responses from Archived.'}</p>
+        <p className="muted">{selectedForm.mode === 'delete'
+          ? 'This permanently removes the form, all versions, assignments, submissions, answers, and response history. This cannot be undone.'
+          : archived
+            ? 'The form returns to the active list as closed. Publish it when you’re ready to accept responses.'
+            : 'The share link closes and respondents lose access. You can still view and export past responses from Archived.'}</p>
       </RecordDialog>}
       {drawer && (
         <div className="overlay"><div className="drawer">

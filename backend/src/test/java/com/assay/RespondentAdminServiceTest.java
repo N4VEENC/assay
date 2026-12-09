@@ -1,27 +1,28 @@
 package com.assay;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import javax.crypto.spec.SecretKeySpec;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import org.mockito.Mock;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
-import java.sql.Timestamp;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import javax.crypto.spec.SecretKeySpec;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCreator;
@@ -126,5 +127,28 @@ class RespondentAdminServiceTest {
     service.setStatus(41L, "ACTIVE");
     verify(db).update(update, "ACTIVE", 41L, "DISABLED");
     assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.setStatus(1L, "ACTIVE")).getStatusCode().value());
+  }
+
+  @Test void permanentlyDeletingDisabledRespondentDeletesAssignmentsSubmissionsAndAccount() {
+    when(db.queryForList("SELECT id,email_normalized FROM users WHERE id=? AND role='RESPONDENT' AND status='DISABLED'", 41L))
+        .thenReturn(List.of(Map.of("id", 41L, "email_normalized", "ravi@example.com")));
+    when(db.update("DELETE FROM users WHERE id=? AND role='RESPONDENT' AND status='DISABLED'", 41L)).thenReturn(1);
+    when(db.update("DELETE FROM form_assignments WHERE email=?", "ravi@example.com")).thenReturn(1);
+    when(db.update("DELETE FROM submissions WHERE user_id=?", 41L)).thenReturn(1);
+    when(db.update("DELETE FROM refresh_tokens WHERE user_id=?", 41L)).thenReturn(1);
+
+    service.deletePermanent(41L);
+
+    verify(db).update("DELETE FROM form_assignments WHERE email=?", "ravi@example.com");
+    verify(db).update("DELETE FROM submissions WHERE user_id=?", 41L);
+    verify(db).update("DELETE FROM refresh_tokens WHERE user_id=?", 41L);
+    verify(db).update("DELETE FROM users WHERE id=? AND role='RESPONDENT' AND status='DISABLED'", 41L);
+  }
+
+  @Test void permanentlyDeletingActiveRespondentIsRejected() {
+    when(db.queryForList("SELECT id,email_normalized FROM users WHERE id=? AND role='RESPONDENT' AND status='DISABLED'", 41L))
+        .thenReturn(List.of());
+
+    assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.deletePermanent(41L)).getStatusCode().value());
   }
 }

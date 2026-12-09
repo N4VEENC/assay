@@ -3,11 +3,12 @@ package com.assay;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -116,6 +117,21 @@ class RespondentAdminService {
     if (changed == 0) throw Util.err(404, "Respondent not found");
     revokeRefreshTokens(respondentId);
     return temporaryPasswordResponse(respondentId, respondent.get("name"), respondent.get("email"), password, expiresAt);
+  }
+
+  @Transactional
+  void deletePermanent(long respondentId) {
+    List<Map<String, Object>> respondents = db.queryForList(
+        "SELECT id,email_normalized FROM users WHERE id=? AND role='RESPONDENT' AND status='DISABLED'",
+        respondentId);
+    if (respondents.isEmpty()) throw Util.err(404, "Disabled respondent not found");
+
+    String email = (String) respondents.get(0).get("email_normalized");
+    db.update("DELETE FROM form_assignments WHERE email=?", email);
+    db.update("DELETE FROM submissions WHERE user_id=?", respondentId);
+    db.update("DELETE FROM refresh_tokens WHERE user_id=?", respondentId);
+    int deleted = db.update("DELETE FROM users WHERE id=? AND role='RESPONDENT' AND status='DISABLED'", respondentId);
+    if (deleted == 0) throw Util.err(404, "Disabled respondent not found");
   }
 
   private void revokeRefreshTokens(long id) {

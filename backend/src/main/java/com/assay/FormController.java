@@ -243,4 +243,15 @@ class FormController {
   @PutMapping("/{id}/assignments") Map<String,Integer> setAssignments(@PathVariable long id,@RequestBody Map<String,Object>b,Authentication a){
     Util.own(db,id,a);Object raw=b.get("emails");if(!(raw instanceof List<?> emails))throw Util.err(400,"emails must be a list");Set<String> clean=new LinkedHashSet<>();for(Object item:emails){String email=Objects.toString(item,"").trim().toLowerCase();if(email.isEmpty())continue;if(!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw Util.err(400,"Invalid email: "+email);if(db.queryForList("SELECT id FROM users WHERE email_normalized=? AND role='RESPONDENT' AND status='ACTIVE'",email).isEmpty())throw Util.err(400,"Create an active respondent account before assigning "+email);clean.add(email);}db.update("DELETE FROM form_assignments WHERE form_id=?",id);for(String email:clean)db.update("INSERT INTO form_assignments(form_id,email) VALUES(?,?)",id,email);touchForm(id);return Map.of("count",clean.size());
   }
+
+  @DeleteMapping("/{id}/permanent")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void deletePermanent(@PathVariable long id, Authentication a) {
+    int archived = db.queryForObject("SELECT COUNT(*) FROM forms WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", Integer.class, id, Util.uid(a));
+    if (archived == 0) throw Util.err(404, "Archived form not found");
+    db.update("UPDATE forms SET published_version_id=NULL WHERE id=?", id);
+    db.update("DELETE FROM submissions WHERE form_id=?", id);
+    db.update("DELETE FROM form_assignments WHERE form_id=?", id);
+    db.update("DELETE FROM forms WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", id, Util.uid(a));
+  }
 }

@@ -73,12 +73,13 @@ export function Respondents() {
     setChanging(true);
     setChangeError('');
     try {
-      await api.put(`/admin/respondents/${row.id}/status`, { status: disabled ? 'ACTIVE' : 'DISABLED' });
+      if (dialog.delete) await api.delete(`/admin/respondents/${row.id}/permanent`);
+      else await api.put(`/admin/respondents/${row.id}/status`, { status: disabled ? 'ACTIVE' : 'DISABLED' });
       setRows(current => current.filter(item => item.id !== row.id));
       hidePassword(row.id);
       setRevision(current => current + 1);
       setDialog(null);
-      toast(disabled ? 'Respondent re-enabled' : 'Respondent disabled');
+      toast(dialog.delete ? 'Respondent permanently deleted' : disabled ? 'Respondent re-enabled' : 'Respondent disabled');
     } catch (cause) {
       setChangeError(msg(cause));
     } finally {
@@ -170,7 +171,8 @@ export function Respondents() {
                   const expired = passwordExpired(row);
                   const actions = [{ label: 'View account', run: () => { setChangeError(''); setDialog({ row, view: true }); } }];
                   if (!disabled && !generating) actions.push({ label: row.mustChangePassword ? 'Generate temporary password' : 'Reset password', run: () => regenerate(row) });
-                  actions.push({ label: disabled ? 'Re-enable account' : 'Disable account', danger: !disabled, run: () => { setChangeError(''); setDialog({ row }); } });
+                  actions.push({ label: disabled ? 'Re-enable account' : 'Disable account', danger: !disabled, run: () => { setChangeError(''); setDialog({ row, delete: false }); } });
+                  if (disabled) actions.push({ label: 'Delete permanently', danger: true, run: () => { setChangeError(''); setDialog({ row, delete: true }); } });
                   return <tr key={row.id}>
                       <td><span className="table-identity" title={row.name}>{row.name}</span></td>
                       <td>
@@ -206,8 +208,8 @@ export function Respondents() {
           </TableScroll>
         )}
       </main>
-      {dialog && <RecordDialog title={dialog.view ? 'Respondent account' : disabled ? 'Re-enable account?' : 'Disable account?'}
-        confirmLabel={dialog.view ? undefined : disabled ? 'Re-enable account' : 'Disable account'} danger={!disabled}
+      {dialog && <RecordDialog title={dialog.view ? 'Respondent account' : dialog.delete ? 'Delete respondent permanently?' : disabled ? 'Re-enable account?' : 'Disable account?'}
+        confirmLabel={dialog.view ? undefined : dialog.delete ? 'Delete permanently' : disabled ? 'Re-enable account' : 'Disable account'} danger={dialog.delete || !disabled}
         pending={changing} error={changeError} onConfirm={changeStatus} onClose={() => setDialog(null)}>
         <p className="admin-record-dialog-subject"><strong>{dialog.row.name}</strong><br />{dialog.row.email}</p>
         {dialog.view ? <dl>
@@ -216,7 +218,11 @@ export function Respondents() {
           <dt className="eyebrow">Last sign-in</dt><dd>{dialog.row.lastLoginAt ? fmt(dialog.row.lastLoginAt) : 'Never'}</dd>
           {dialog.row.activatedAt && <><dt className="eyebrow">Activated</dt><dd>{fmt(dialog.row.activatedAt)}</dd></>}
           {dialog.row.temporaryPasswordExpiresAt && <><dt className="eyebrow">Temporary password expires</dt><dd>{fmt(dialog.row.temporaryPasswordExpiresAt)}</dd></>}
-        </dl> : <p className="muted">{disabled ? 'The respondent can sign in and access available assessments again.' : 'The respondent loses access. Their assignments and past submissions are kept.'}</p>}
+        </dl> : <p className="muted">{dialog.delete
+          ? 'This permanently removes the respondent account, assignments, refresh sessions, submissions, answers, and response history. This cannot be undone.'
+          : disabled
+            ? 'The respondent can sign in and access available assessments again.'
+            : 'The respondent loses access. Their assignments and past submissions are kept.'}</p>}
       </RecordDialog>}
     </>
   );

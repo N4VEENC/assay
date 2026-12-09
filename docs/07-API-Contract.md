@@ -25,6 +25,7 @@ Backend DTO fields and frontend usage must match these names exactly (camelCase)
 `POST /admin/respondents/{id}/temporary-password` -> `{ "id","name","email","role":"RESPONDENT","temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }`. Replaces the password, requires a first-login change, and revokes refresh tokens. The password is stored encrypted for later retrieval by an admin while a password change is pending.
 `GET /admin/respondents/{id}/temporary-password` (ADMIN) -> 200 `{ "temporaryPassword":"...","temporaryPasswordExpiresAt":"ts" }` with `Cache-Control: no-store`. Available for active respondents until they set their own password, including expired credentials. Returns 404 when there is no recoverable password. The list includes availability only. A successful password change clears the encrypted copy, and a reset replaces it and invalidates earlier password-change tokens.
 `PUT /admin/respondents/{id}/status` `{ "status":"DISABLED"|"ACTIVE" }` (ADMIN) -> 204. Disabling blocks sign-in and access with an existing bearer token, revokes refresh tokens, and keeps assignments and submissions. Re-enabling restores access. An unavailable respondent or an account already in the requested state returns 404.
+`DELETE /admin/respondents/{id}/permanent` -> 204. Permanently deletes only a disabled respondent, its assignments, refresh tokens, submissions, answers, and response history. 404 for an active or unavailable respondent.
 
 ## Forms
 `GET /forms/overview?archived=false` -> array of

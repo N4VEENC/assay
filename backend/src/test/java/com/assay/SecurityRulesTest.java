@@ -234,4 +234,27 @@ class SecurityRulesTest {
       .andExpect(jsonPath("$.submissionId").value(99L))
       .andExpect(jsonPath("$.status").value("DRAFT"));
   }
+
+  @Test void permanentDeletionRejectsWrongRolesAndActiveForms() throws Exception {
+    mvc.perform(delete("/api/forms/10/permanent")
+        .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT"))))
+      .andExpect(status().isForbidden());
+
+    when(db.queryForObject("SELECT COUNT(*) FROM forms WHERE id=? AND owner_id=? AND deleted_at IS NOT NULL", Integer.class, 10L, 1L))
+        .thenReturn(0);
+    mvc.perform(delete("/api/forms/10/permanent")
+        .with(jwt().jwt(j -> j.subject("1").claim("role", "ADMIN")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+      .andExpect(status().isNotFound());
+  }
+
+  @Test void permanentRespondentDeletionRejectsRespondentsAndAllowsAdmins() throws Exception {
+    mvc.perform(delete("/api/admin/respondents/41/permanent")
+        .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT"))))
+      .andExpect(status().isForbidden());
+
+    mvc.perform(delete("/api/admin/respondents/41/permanent")
+        .with(jwt().jwt(j -> j.subject("1").claim("role", "ADMIN")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+      .andExpect(status().isNoContent());
+    verify(respondentAdmin).deletePermanent(41L);
+  }
 }
