@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 
@@ -19,19 +19,63 @@ export const Switch = ({ on, onClick }) => <button className={'switch' + (on ? '
 
 export function DD({ value, items, onChange, label, ariaLabel, triggerText, triggerIcon }) {
   const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const instance = useRef(Symbol('dd'));
+
   useEffect(() => {
-    const close = (e) => { if (!e.target.closest('.dd')) setOpen(false); };
-    document.addEventListener('click', close);
-    const key = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', key); };
+    const closeOutside = (event) => {
+      if (ref.current && !ref.current.contains(event.target)) setOpen(false);
+    };
+    const closeOther = (event) => {
+      if (event.detail !== instance.current) setOpen(false);
+    };
+    const closeEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('assay-dd-open', closeOther);
+    document.addEventListener('keydown', closeEscape);
+    return () => {
+      document.removeEventListener('click', closeOutside);
+      document.removeEventListener('assay-dd-open', closeOther);
+      document.removeEventListener('keydown', closeEscape);
+    };
   }, []);
+
+  const toggle = () => {
+    setOpen((current) => {
+      const next = !current;
+      if (next) document.dispatchEvent(new CustomEvent('assay-dd-open', { detail: instance.current }));
+      return next;
+    });
+  };
+
   const item = items.find((x) => x.value === value);
   const currentLabel = item?.label || value || 'Choose';
-  return <div className="dd"><button type="button" className="dd__btn" aria-label={ariaLabel ? `${ariaLabel}, ${currentLabel}` : undefined} aria-expanded={open} onClick={() => setOpen(!open)}><span className={triggerIcon ? 'dd__trigger-label' : undefined}>{triggerIcon || (label && <i className="dd__icon">{item?.icon || '·'}</i>)}{triggerText || currentLabel}</span><span className="dd__caret" aria-hidden="true">⌄</span></button>{open && <div className="dd__menu" role="listbox">{items.map((x) => <button type="button" role="option" aria-selected={x.value === value} key={x.value} className={'dd__item' + (x.value === value ? ' is-selected' : '')} onClick={() => { onChange(x.value); setOpen(false); }}>{!triggerIcon && <i className="dd__icon">{x.icon || '·'}</i>}{x.label}</button>)}</div>}</div>;
+  return <div className="dd" ref={ref}>
+    <button type="button" className="dd__btn" aria-label={ariaLabel ? `${ariaLabel}, ${currentLabel}` : undefined} aria-expanded={open} onClick={toggle}>
+      <span className={triggerIcon ? 'dd__trigger-label' : undefined}>{triggerIcon || (label && <i className="dd__icon">{item?.icon || '·'}</i>)}{triggerText || currentLabel}</span>
+      <span className="dd__caret" aria-hidden="true">⌄</span>
+    </button>
+    {open && <div className="dd__menu" role="listbox">
+      {items.map((x) => <button type="button" role="option" aria-selected={x.value === value} key={x.value} className={'dd__item' + (x.value === value ? ' is-selected' : '')} onClick={() => { onChange(x.value); setOpen(false); }}>
+        {!triggerIcon && <i className="dd__icon">{x.icon || '·'}</i>}{x.label}
+      </button>)}
+    </div>}
+  </div>;
 }
 
-export const fmt = (d, options) => (d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', ...options }) : '—');
+export const fmt = (d, options = {}) => {
+  if (!d) return '—';
+  const safeOptions = { ...options };
+  delete safeOptions.second;
+  return new Date(d).toLocaleString('en-US', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+    ...safeOptions, hour12: true, hourCycle: 'h12',
+  });
+};
 
 export function AdminBar({ id, active, onNavigate }) {
   const { user, logout } = useAuth();

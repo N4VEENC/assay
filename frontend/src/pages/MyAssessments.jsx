@@ -3,20 +3,13 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, msg } from '../api';
 import { useAuth } from '../auth.jsx';
-
-const date = (value) => value
-  ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-  : '—';
-
-const dateTime = (value) => value
-  ? new Date(value).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  : '';
+import { fmt } from '../components.jsx';
 
 function statusText(row) {
-  if (row.submissionStatus === 'SUBMITTED') return `Submitted ${date(row.submittedAt)}`;
-  if (row.submissionStatus === 'DRAFT') return `In progress · saved ${dateTime(row.lastSavedAt)}`;
+  if (row.submissionStatus === 'SUBMITTED') return `Submitted ${fmt(row.submittedAt)}`;
+  if (row.submissionStatus === 'DRAFT') return `In progress · saved ${fmt(row.lastSavedAt)}`;
   if (!row.linkActive) return 'Unavailable';
-  if (row.displayStatus === 'PUBLISHED') return `Opens ${dateTime(row.opensAt)}`;
+  if (row.displayStatus === 'PUBLISHED') return `Opens ${fmt(row.opensAt)}`;
   if (row.displayStatus === 'EXPIRED') return 'Expired';
   if (row.displayStatus === 'CLOSED') return 'Closed';
   return 'Open';
@@ -33,7 +26,7 @@ function actionLabel(row) {
   if (row.submissionStatus === 'SUBMITTED') return row.readOnly ? 'View response' : 'Edit response';
   if (row.submissionStatus === 'DRAFT') return row.readOnly ? 'View response' : 'Continue';
   if (!row.linkActive) return 'Unavailable';
-  if (row.displayStatus === 'PUBLISHED') return `Opens ${date(row.opensAt)}`;
+  if (row.displayStatus === 'PUBLISHED') return `Opens ${fmt(row.opensAt)}`;
   if (row.displayStatus === 'EXPIRED') return 'Expired';
   if (row.displayStatus === 'CLOSED') return 'Closed';
   return 'Start';
@@ -102,7 +95,7 @@ export default function MyAssessments() {
             <button className="link-btn" onClick={load}>Try again</button>
           </div>
         ) : rows.length === 0 ? (
-          <p className="assessments-empty muted">No assessments assigned.</p>
+          <p className="assessments-empty muted">No assessments assigned or started.</p>
         ) : (
           <TableScroll label="My assessments table" pinFirst>
             <table className="table assessments-table">
@@ -118,7 +111,7 @@ export default function MyAssessments() {
                 return (
                   <tr key={row.formId}>
                     <td><span className="table-identity" title={row.title}>{row.title}</span></td>
-                    <td className="mono">{date(row.expiresAt)}</td>
+                    <td className="mono">{fmt(row.expiresAt)}</td>
                     <td className="assessment-progress">{progress}</td>
                     <td><span className={'status-dot ' + dotClass(row)} />{statusText(row)}</td>
                     <td>{disabled

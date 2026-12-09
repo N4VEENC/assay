@@ -1,18 +1,18 @@
 package com.assay;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 import java.util.List;
 import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -38,6 +38,28 @@ class RespondentAssessmentServiceTest {
 
     verify(db).queryForList(contains("LEFT JOIN submissions s ON s.form_id=f.id AND s.user_id=?"),
         eq(42L), eq("person@example.com"));
+  }
+
+  @Test void publicLinkSubmissionAppearsWithoutAnAssignment() {
+    when(db.queryForList(contains("WHERE fa.email=?"), eq(42L), eq("person@example.com")))
+        .thenReturn(List.of());
+    when(db.queryForList(contains("FROM submissions s JOIN forms f"), eq("person@example.com"), eq(42L)))
+        .thenReturn(List.of(Map.of(
+            "formId", 10L,
+            "title", "Public form",
+            "storedStatus", "PUBLISHED",
+            "linkStatus", "ACTIVE",
+            "submissionId", 99L,
+            "submissionStatus", "DRAFT",
+            "totalCount", 5,
+            "answeredCount", 2)));
+
+    List<Map<String, Object>> result = service.listFor(respondent());
+
+    assertEquals(1, result.size());
+    assertEquals("Public form", result.get(0).get("title"));
+    assertEquals(99L, result.get(0).get("submissionId"));
+    assertEquals("DRAFT", result.get(0).get("submissionStatus"));
   }
 
   @Test void startingAnotherUsersAssignmentReturnsNotFoundBeforeLookingUpSubmission() {

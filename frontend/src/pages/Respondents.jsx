@@ -16,6 +16,7 @@ const dateOrder = value => Date.parse(value) || 0;
 const respondentSorts = [
   { value: 'name', label: 'Name A–Z', compare: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) },
   { value: 'created', label: 'Newest created', compare: (a, b) => dateOrder(b.createdAt) - dateOrder(a.createdAt) },
+  { value: 'oldest-created', label: 'Oldest created', compare: (a, b) => dateOrder(a.createdAt) - dateOrder(b.createdAt) },
   { value: 'login', label: 'Recent sign-in', compare: (a, b) => dateOrder(b.lastLoginAt) - dateOrder(a.lastLoginAt) },
 ];
 

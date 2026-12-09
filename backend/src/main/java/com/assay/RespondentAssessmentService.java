@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
@@ -54,6 +55,44 @@ class RespondentAssessmentService {
       item.put("readOnly", isReadOnly(row.get("storedStatus"), row.get("submissionExpiresAt"), row.get("submissionStatus"), row.get("submissionSettings")));
       item.put("linkActive", "ACTIVE".equals(row.get("linkStatus")));
       result.add(item);
+    }
+
+    java.util.Set<Long> included = new java.util.HashSet<>();
+    for (Map<String, Object> item : result) included.add(((Number) item.get("formId")).longValue());
+
+    String publicSql = "SELECT f.id AS formId,f.title,f.status AS storedStatus,f.link_status AS linkStatus,"
+        + "sv.opens_at AS opensAt,sv.expires_at AS expiresAt,fa.assigned_at AS assignedAt,"
+        + "s.id AS submissionId,s.status AS submissionStatus,s.submitted_at AS submittedAt,s.last_saved_at AS lastSavedAt,"
+        + "sv.expires_at AS submissionExpiresAt,sv.settings_json AS submissionSettings,"
+        + "(SELECT COUNT(*) FROM questions q WHERE q.version_id=s.version_id) AS totalCount,"
+        + "(SELECT COUNT(*) FROM answers a WHERE a.submission_id=s.id AND " + Util.HAS + ") AS answeredCount "
+        + "FROM submissions s JOIN forms f ON f.id=s.form_id "
+        + "JOIN form_versions sv ON sv.id=s.version_id "
+        + "LEFT JOIN form_assignments fa ON fa.form_id=f.id AND fa.email=? "
+        + "WHERE s.user_id=? AND f.deleted_at IS NULL ORDER BY s.last_saved_at DESC";
+
+    List<Map<String, Object>> publicRows = db.queryForList(publicSql, email, Util.uid(authentication));
+    for (Map<String, Object> row : publicRows) {
+      long formId = ((Number) row.get("formId")).longValue();
+      if (included.contains(formId)) continue;
+      String displayStatus = Util.display((String) row.get("storedStatus"), timestamp(row.get("opensAt")), timestamp(row.get("expiresAt")));
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("formId", row.get("formId"));
+      item.put("title", row.get("title"));
+      item.put("displayStatus", displayStatus);
+      item.put("opensAt", row.get("opensAt"));
+      item.put("expiresAt", row.get("expiresAt"));
+      item.put("assignedAt", row.get("assignedAt"));
+      item.put("submissionId", row.get("submissionId"));
+      item.put("submissionStatus", row.get("submissionStatus"));
+      item.put("answeredCount", number(row.get("answeredCount")));
+      item.put("totalCount", number(row.get("totalCount")));
+      item.put("submittedAt", row.get("submittedAt"));
+      item.put("lastSavedAt", row.get("lastSavedAt"));
+      item.put("readOnly", isReadOnly(row.get("storedStatus"), row.get("submissionExpiresAt"), row.get("submissionStatus"), row.get("submissionSettings")));
+      item.put("linkActive", "ACTIVE".equals(row.get("linkStatus")));
+      result.add(item);
+      included.add(formId);
     }
     return result;
   }

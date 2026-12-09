@@ -1,27 +1,20 @@
 package com.assay;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.junit.jupiter.api.Test;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
-import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -34,7 +27,14 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {AssayApplication.class, AuthController.class, FormController.class, BuilderController.class, FillController.class, ResponseController.class, RespondentController.class, RespondentAdminController.class})
 @Import(SecurityConfig.class)
@@ -213,5 +213,25 @@ class SecurityRulesTest {
         .thenReturn(List.of(41L)).thenReturn(List.of());
     assertEquals("41", actualDecoder.decode(token.getTokenValue()).getSubject());
     assertThrows(JwtValidationException.class, () -> actualDecoder.decode(token.getTokenValue()));
+  }
+
+  @Test void publicLinkResumesExistingSubmissionWithoutAnAssignment() throws Exception {
+    when(db.queryForList(contains("WHERE f.share_token=?"), eq("public-link")))
+      .thenReturn(List.of(Map.of(
+        "id", 10L,
+        "title", "Public form",
+        "description", "",
+        "status", "PUBLISHED",
+        "vid", 4L)));
+    when(db.queryForObject("SELECT COUNT(*) FROM form_assignments WHERE form_id=?", Integer.class, 10L))
+      .thenReturn(0);
+    when(db.queryForList("SELECT id,status FROM submissions WHERE form_id=? AND user_id=?", 10L, 2L))
+      .thenReturn(List.of(Map.of("id", 99L, "status", "DRAFT")));
+
+    mvc.perform(post("/api/fill/public-link/start")
+        .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT").claim("email", "person@example.com"))))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.submissionId").value(99L))
+      .andExpect(jsonPath("$.status").value("DRAFT"));
   }
 }

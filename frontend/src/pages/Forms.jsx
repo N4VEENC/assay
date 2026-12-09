@@ -158,7 +158,7 @@ export default function Forms() {
                         {notStarted != null && <><i>·</i><span><b>{notStarted}</b> not started</span></>}
                       </div> : <span className="muted">No responses yet</span>}
                     </td>
-                    <td className="num">{fmt(f.lastActivityAt, { second: '2-digit' })}</td>
+                    <td className="num">{fmt(f.lastActivityAt)}</td>
                     <td className="num">{fmt(f.expiresAt)}</td>
                     <td className="forms-share-link-cell">
                       {f.link ? <button type="button" className="link-btn" aria-label={`Copy link for ${f.title}`} onClick={() => copyShareLink(f.link)}>Copy link</button> : <span className="muted">—</span>}

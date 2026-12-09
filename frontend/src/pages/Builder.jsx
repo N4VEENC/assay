@@ -13,22 +13,43 @@ const has = (value,key) => Object.prototype.hasOwnProperty.call(value,key);
 const toValidation = (v) => !v ? 'none' : v.requireComment ? 'requireComment' : has(v,'minLength') ? 'minLength' : has(v,'maxLength') ? 'maxLength' : has(v,'min') || has(v,'max') ? 'number' : v.emailFormat ? 'email' : has(v,'minDate') || has(v,'maxDate') ? 'date' : 'none';
 const validationsFor = (type) => validations.filter(({value}) => value==='none'||value==='requireComment'||(['SHORT','LONG','EMAIL'].includes(type)&&['minLength','maxLength'].includes(value))||(type==='NUMBER'&&value==='number')||(type==='EMAIL'&&value==='email')||(type==='DATE'&&value==='date'));
 const validationValue = (kind) => kind==='none'?null:kind==='requireComment'?{requireComment:true}:kind==='email'?{emailFormat:true}:kind==='minLength'?{minLength:0}:kind==='maxLength'?{maxLength:500}:kind==='number'?{min:0,max:100}:{minDate:null,maxDate:null};
-const toDateTimeLocal = (value) => {
-  if (!value) return '';
+const splitDateTime12 = (value) => {
+  if (!value) return { date: '', time: '09:00', period: 'AM' };
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
+  if (Number.isNaN(date.getTime())) return { date: '', time: '09:00', period: 'AM' };
   const pad = (number) => String(number).padStart(2,'0');
-  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const hour = date.getHours();
+  return {
+    date: `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`,
+    time: `${pad(hour % 12 || 12)}:${pad(date.getMinutes())}`,
+    period: hour >= 12 ? 'PM' : 'AM',
+  };
+};
+const joinDateTime12 = (dateValue, timeValue, period) => {
+  if (!dateValue) return null;
+  const dateMatch = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const timeMatch = timeValue.match(/^(\d{1,2}):(\d{2})$/);
+  if (!dateMatch || !timeMatch) return null;
+  let hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+  if (hour < 1 || hour > 12 || minute > 59) return null;
+  if (period === 'PM' && hour !== 12) hour += 12;
+  if (period === 'AM' && hour === 12) hour = 0;
+  const date = new Date(Number(dateMatch[1]), Number(dateMatch[2])-1, Number(dateMatch[3]), hour, minute);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
 };
 
 export default function Builder() {
   const { id } = useParams();
   const [d,setD] = useState(null), [section,setSection] = useState(null), [question,setQuestion] = useState(null), [sideWidth,setSideWidth] = useState(310);
   const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null);
+  const [openDate,setOpenDate]=useState(''),[openTime,setOpenTime]=useState('09:00'),[openPeriod,setOpenPeriod]=useState('AM');
+  const [expDate,setExpDate]=useState(''),[expTime,setExpTime]=useState('09:00'),[expPeriod,setExpPeriod]=useState('AM');
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const savedTitle = useRef('');
-  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;const opensAt=r.data.version?.opensAt||r.data.form?.opensAt||'';const expiresAt=r.data.version?.expiresAt||r.data.form?.expiresAt||'';setD({...r.data,opensAt:toDateTimeLocal(opensAt)});setExp(toDateTimeLocal(expiresAt));setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
+  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;const opensAt=r.data.version?.opensAt||r.data.form?.opensAt||'';const expiresAt=r.data.version?.expiresAt||r.data.form?.expiresAt||'';const opening=splitDateTime12(opensAt),expiry=splitDateTime12(expiresAt);setOpenDate(opening.date);setOpenTime(opening.time);setOpenPeriod(opening.period);setExpDate(expiry.date);setExpTime(expiry.time);setExpPeriod(expiry.period);setD({...r.data,opensAt:opensAt?new Date(opensAt).toISOString():''});setExp(expiresAt?new Date(expiresAt).toISOString():'');setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
   useEffect(()=>{load();},[id]);
   const selected=d?.sections.find(s=>s.id===section);
   const mutate = async (request, successMessage) => {
@@ -100,7 +121,7 @@ export default function Builder() {
       setSavingDraft(false);
     }
   };
-  const publish=async()=>{try{const r=await api.post(`/forms/${id}/publish`,{opensAt:d.opensAt?new Date(d.opensAt).toISOString():null,expiresAt:exp?new Date(exp).toISOString():null});setLink(r.data.link);toast('Published');await load();}catch(e){toast(msg(e));}};
+  const publish=async()=>{const opensAt=openDate?joinDateTime12(openDate,openTime,openPeriod):null,expiresAt=expDate?joinDateTime12(expDate,expTime,expPeriod):null;if(openDate&&!opensAt)return toast('Enter a valid opening time in 12-hour format');if(expDate&&!expiresAt)return toast('Enter a valid expiry time in 12-hour format');try{const r=await api.post(`/forms/${id}/publish`,{opensAt,expiresAt});setLink(r.data.link);toast('Published');await load();}catch(e){toast(msg(e));}};
   const unpublish=async()=>{try{await api.post(`/forms/${id}/unpublish`);setD((old)=>old?{...old,form:{...old.form,storedStatus:'CLOSED',displayStatus:'CLOSED'}}:old);toast('Form unpublished. The share link is now closed.');await load();}catch(e){toast(msg(e));}};
   const reorder=async(type,parentId,items,from,to)=>{const group=`${type}-${parentId??'all'}`,before=new Map([...document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)].map(el=>[el.dataset.flipItem,el.getBoundingClientRect().top]));const next=[...items];const [x]=next.splice(from,1);next.splice(to,0,x);setD((old)=>({...old,sections:type==='SECTIONS'?next:old.sections.map(s=>s.id===parentId?{...s,[type==='DIMENSIONS'?'dimensions':'questions']:next}:s)}));requestAnimationFrame(()=>{for(const el of document.querySelectorAll(`[data-flip-group="${group}"] [data-flip-item]`)){const delta=(before.get(el.dataset.flipItem)||el.getBoundingClientRect().top)-el.getBoundingClientRect().top;if(delta){el.style.transition='transform 0s';el.style.transform=`translateY(${delta/getLayoutScale()}px)`;requestAnimationFrame(()=>{el.style.transition='transform 280ms var(--ease)';el.style.transform='';});}}});try{await api.put(`/forms/${id}/order`,{type,parentId,ids:next.map(x=>x.id)});await load();}catch(e){toast(msg(e));await load();}};
   const copy = async () => {
@@ -174,8 +195,8 @@ export default function Builder() {
       <div className="drawer-heading"><span className="eyebrow">Publish</span><button className="link-btn" onClick={()=>setDrawer(false)}>Close</button></div>
       <h2 id="publish-title" className="h2">Share this assessment</h2>
       <div className="drawer-dates">
-        <label><span className="field-label">Opens at (optional)</span><input type="datetime-local" value={d.opensAt||''} onChange={e=>setD({...d,opensAt:e.target.value})}/></label>
-        <label><span className="field-label">Expires</span><input type="datetime-local" value={exp} onChange={e=>setExp(e.target.value)}/></label>
+        <div className="publish-date-time-field"><span className="field-label">Opens at (optional)</span><div className="publish-date-time-row"><input type="date" value={openDate} onChange={e=>{const date=e.target.value;setOpenDate(date);setD(old=>({...old,opensAt:joinDateTime12(date,openTime,openPeriod)||''}))}}/><div className="publish-time-row"><input type="text" placeholder="HH:MM" value={openTime} onChange={e=>{const time=e.target.value;setOpenTime(time);setD(old=>({...old,opensAt:joinDateTime12(openDate,time,openPeriod)||''}))}}/><DD value={openPeriod} items={[{value:'AM',label:'AM'},{value:'PM',label:'PM'}]} onChange={period=>{setOpenPeriod(period);setD(old=>({...old,opensAt:joinDateTime12(openDate,openTime,period)||''}))}}/></div></div></div>
+        <div className="publish-date-time-field"><span className="field-label">Expires</span><div className="publish-date-time-row"><input type="date" value={expDate} onChange={e=>{const date=e.target.value;setExpDate(date);setExp(joinDateTime12(date,expTime,expPeriod)||'')}}/><div className="publish-time-row"><input type="text" placeholder="HH:MM" value={expTime} onChange={e=>{const time=e.target.value;setExpTime(time);setExp(joinDateTime12(expDate,time,expPeriod)||'')}}/><DD value={expPeriod} items={[{value:'AM',label:'AM'},{value:'PM',label:'PM'}]} onChange={period=>{setExpPeriod(period);setExp(joinDateTime12(expDate,expTime,period)||'')}}/></div></div></div>
       </div>
       <section className="drawer-audience-link"><p className="muted">Manage respondents in <Link className="link-btn" to={`/admin/forms/${id}/audience`}>Audience</Link>.</p></section>
       {link&&<section className="drawer-link-section"><label className="field-label" htmlFor="published-form-link">Link</label><div className="drawer-link-row"><input id="published-form-link" className="drawer-link-input" readOnly value={link}/><button className="link-btn" onClick={copy}>Copy</button></div>{d.form.displayStatus==='CLOSED'&&<p className="drawer-closed-status" role="status"><span className="status-dot status-dot--bad" aria-hidden="true"/>Form unpublished. This link is closed.</p>}</section>}
