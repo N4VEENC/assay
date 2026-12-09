@@ -130,6 +130,6 @@ Score row dot position = `(score - 1) / 3 * 100` percent; target line at `(targe
 ## Exports (ADMIN). Frontend downloads with Axios `responseType: 'blob'` (the bearer token is required) and a temporary link.
 `GET /forms/{id}/export?format=wide|long&versionId=` -> `text/csv; charset=UTF-8`, starts with a BOM, filename `<title-slug>-responses-<format>.csv`. Wide export defaults to the current published version and accepts a selected `versionId`; long export includes all versions.
 - **wide** (current published version): `Respondent,Email,Status,Progress %,Score,Submitted at,<Q_ID for each question>`; one row per respondent; each cell is `answerText`.
-- **long** (all versions): `Respondent,Email,Status,Q_ID,Section,Dimension,Question,Type,Answer,Score,Comment,Submitted at`; one row per answer.
+- **long** (all versions): `Respondent,Email,Status,Q_ID,Section,Dimension,Question,Type,Answer,Score,Comment,Submitted at`; one row per actual submitted answer. Questions and answers are limited to the submitted response's own form version, so a respondent is not duplicated for questions from another version.
 `GET /forms/{id}/submissions/{sid}/export` -> per person, filename `<respondent-slug>-response.csv`, columns `Q_ID,Section,Dimension,Question,Type,Answer,Score,Comment`, one row per question (empty answer if unanswered).
 All CSV cells are quoted, quotes doubled, and any cell starting with `=`, `+`, `-` or `@` gets a leading `'`. If a question has no `externalId`, use `Q` + id.

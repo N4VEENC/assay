@@ -411,9 +411,10 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .drawer-dates{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-3)}
 .drawer-dates .field-label{margin-top:var(--s-3)}
 .publish-date-time-field{min-width:0}
-.publish-date-time-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,.75fr);gap:var(--s-3);align-items:end}
-.publish-time-row{display:grid;grid-template-columns:minmax(110px,.7fr) 92px;gap:var(--s-2);align-items:end}
+.publish-date-time-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.75fr);gap:var(--s-3);align-items:end}
+.publish-time-row{display:grid;grid-template-columns:76px 76px 92px;gap:var(--s-2);align-items:end}
 .publish-time-row input{text-align:center}
+@media(max-width:600px){.publish-date-time-row{grid-template-columns:minmax(0,1fr);}.publish-time-row{grid-template-columns:minmax(76px,1fr) minmax(76px,1fr) minmax(92px,1fr)}}
 .drawer-audience-link,.drawer-link-section{margin-top:var(--s-4);padding-top:var(--s-3);border-top:1px solid var(--c-line)}
 .drawer-link-section .field-label{margin-top:0}
 .drawer-link-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:var(--s-3)}

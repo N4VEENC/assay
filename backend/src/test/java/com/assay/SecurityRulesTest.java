@@ -164,6 +164,26 @@ class SecurityRulesTest {
         .andExpect(jsonPath("$[2].link").doesNotExist());
   }
 
+  @Test void longExportUsesEachSubmissionVersionAndNoCrossVersionQuestions() throws Exception {
+    var owner = jwt().jwt(j -> j.subject("1").claim("role", "ADMIN")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    when(db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=?", 10L, 1L))
+        .thenReturn(List.of(Map.of("id", 10L)));
+    when(db.queryForList("SELECT id FROM form_versions WHERE id=? AND form_id=?", 30L, 10L))
+        .thenReturn(List.of(Map.of("id", 30L)));
+    when(db.queryForList(contains("SELECT s.id,s.version_id AS versionId"), eq(10L)))
+        .thenReturn(List.of(Map.of("id", 50L, "versionId", 30L, "name", "John Smith", "email", "john@example.com", "status", "SUBMITTED", "submitted_at", "2026-12-09 10:13:00")));
+    when(db.queryForList(contains("WHERE q.version_id=? ORDER BY s.sort_order,q.sort_order"), eq(30L)))
+        .thenReturn(List.of(Map.of("id", 301L, "externalId", "A01", "text", "Name", "type", "SHORT", "section", "Profile", "dimension", "Respondent")));
+    when(db.queryForList("SELECT id,selected_option_id,value_text,value_number,value_date,remarks FROM answers WHERE submission_id=? AND question_id=?", 50L, 301L))
+        .thenReturn(List.of(new HashMap<String,Object>() {{ put("id",601L); put("value_text","John Smith"); put("selected_option_id",null); put("value_number",null); put("value_date",null); put("remarks",null); }}));
+
+    mvc.perform(get("/api/forms/10/export?format=long&versionId=30").with(owner))
+        .andExpect(status().isOk())
+        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Content-Disposition", org.hamcrest.Matchers.containsString("responses-long.csv")));
+
+    verify(db, never()).queryForList(contains("WHERE v.form_id=? ORDER BY v.version_no"), eq(10L));
+  }
+
   @Test void savingQuestionUpdatesItsFormsActivity() throws Exception {
     when(db.queryForList(contains("q.*,f.id AS formId"), eq(20L), eq(1L)))
         .thenReturn(List.of(Map.of("formId", 10L, "section_id", 30L, "sort_order", 1)));
@@ -217,19 +237,15 @@ class SecurityRulesTest {
 
   @Test void publicLinkResumesExistingSubmissionWithoutAnAssignment() throws Exception {
     when(db.queryForList(contains("WHERE f.share_token=?"), eq("public-link")))
-      .thenReturn(List.of(Map.of(
-        "id", 10L,
-        "title", "Public form",
-        "description", "",
-        "status", "PUBLISHED",
-        "vid", 4L)));
+      .thenReturn(List.of(new HashMap<String,Object>() {{ put("id",10L); put("title","Public form"); put("description",""); put("status","PUBLISHED"); put("vid",4L); put("opens_at",null); put("expires_at",null); }}));
     when(db.queryForObject("SELECT COUNT(*) FROM form_assignments WHERE form_id=?", Integer.class, 10L))
       .thenReturn(0);
     when(db.queryForList("SELECT id,status FROM submissions WHERE form_id=? AND user_id=?", 10L, 2L))
       .thenReturn(List.of(Map.of("id", 99L, "status", "DRAFT")));
 
     mvc.perform(post("/api/fill/public-link/start")
-        .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT").claim("email", "person@example.com"))))
+        .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT").claim("email", "person@example.com"))
+            .authorities(new SimpleGrantedAuthority("ROLE_RESPONDENT"))))
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.submissionId").value(99L))
       .andExpect(jsonPath("$.status").value("DRAFT"));
@@ -256,5 +272,25 @@ class SecurityRulesTest {
         .with(jwt().jwt(j -> j.subject("1").claim("role", "ADMIN")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
       .andExpect(status().isNoContent());
     verify(respondentAdmin).deletePermanent(41L);
+  }
+
+  @Test void wideExportIncludesSubmittedResponsesAcrossVersions() throws Exception {
+    var owner = jwt().jwt(j -> j.subject("1").claim("role", "ADMIN")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+    when(db.queryForList("SELECT id FROM forms WHERE id=? AND owner_id=?", 10L, 1L))
+        .thenReturn(List.of(Map.of("id", 10L)));
+    when(db.queryForList("SELECT id FROM form_versions WHERE id=? AND form_id=?", 30L, 10L))
+        .thenReturn(List.of(Map.of("id", 30L)));
+    when(db.queryForList(contains("WHERE s.form_id=? AND s.status='SUBMITTED'"), eq(10L)))
+        .thenReturn(List.of(Map.of("id", 50L, "versionId", 20L, "name", "Older respondent", "email", "older@example.com", "status", "SUBMITTED", "submitted_at", "2026-12-09 10:13:00")));
+    when(db.queryForList(contains("JOIN form_versions v ON v.id=q.version_id"), eq(10L)))
+        .thenReturn(List.of(Map.of("id", 301L, "externalId", "A01", "text", "Name", "type", "SHORT")));
+    when(db.queryForList(contains("FROM questions q LEFT JOIN answers a"), eq(50L), eq(20L)))
+        .thenReturn(List.of(new HashMap<String,Object>() {{ put("externalId","A01"); put("questionId",301L); put("type","SHORT"); put("id",601L); put("selected_option_id",null); put("value_text","Karthik Rajan"); put("value_number",null); put("value_date",null); }}));
+    when(db.queryForObject(contains("FROM answers a JOIN question_options"), eq(Object.class), eq(50L)))
+        .thenReturn(null);
+
+    mvc.perform(get("/api/forms/10/export?format=wide&versionId=30").with(owner))
+        .andExpect(status().isOk())
+        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(org.hamcrest.Matchers.containsString("Karthik Rajan")));
   }
 }

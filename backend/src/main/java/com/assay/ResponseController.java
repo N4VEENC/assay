@@ -142,15 +142,67 @@ class ResponseController {
   }
 
   @GetMapping(value="/export",produces="text/csv; charset=UTF-8") ResponseEntity<byte[]> export(@PathVariable long fid,@RequestParam String format,@RequestParam(required=false) Long versionId,Authentication a){
-    Util.ownIncludingArchived(db,fid,a);if(!List.of("wide","long").contains(format))throw Util.err(400,"Format must be wide or long");long vid=selectedVersion(fid,versionId);List<Map<String,Object>> qs=db.queryForList("SELECT id,external_id AS externalId,question_text AS text,question_type AS type FROM questions WHERE version_id=? ORDER BY sort_order",vid);List<Map<String,Object>> subs=db.queryForList("SELECT s.id,u.name,u.email,s.status,s.submitted_at FROM submissions s JOIN users u ON u.id=s.user_id WHERE s.form_id=? AND s.status='SUBMITTED'"+(format.equals("wide")?" AND s.version_id=?":"")+" ORDER BY s.last_saved_at",format.equals("wide")?new Object[]{fid,vid}:new Object[]{fid});StringBuilder csv=new StringBuilder("\uFEFF");
+    Util.ownIncludingArchived(db,fid,a);
+    if(!List.of("wide","long").contains(format))throw Util.err(400,"Format must be wide or long");
+    selectedVersion(fid,versionId);
+    StringBuilder csv=new StringBuilder("\uFEFF");
     if(format.equals("wide")){
-      List<String> h=new ArrayList<>(List.of("Respondent","Email","Status","Progress %","Score","Submitted at"));for(Map<String,Object>q:qs)h.add(Objects.toString(q.get("externalId"),"Q"+q.get("id")));line(csv,h);
-      for(Map<String,Object>s:subs){long sid=((Number)s.get("id")).longValue();Integer done=db.queryForObject("SELECT COUNT(*) FROM answers a WHERE a.submission_id=? AND "+Util.HAS,Integer.class,sid);double progress=qs.isEmpty()?0:Math.round((done==null?0:done)*10000.0/qs.size())/100.0;Object score=db.queryForObject("SELECT AVG(o.score) FROM answers a JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=? AND o.score IS NOT NULL AND o.is_na=0",Object.class,sid);List<String> row=new ArrayList<>(List.of(str(s.get("name")),str(s.get("email")),str(s.get("status")),String.valueOf(progress),score==null?"":String.valueOf(Math.round(((Number)score).doubleValue()*100.0)/100.0),str(s.get("submitted_at"))));
-        for(Map<String,Object>q:qs){List<Map<String,Object>> ans=db.queryForList("SELECT id,selected_option_id,value_text,value_number,value_date FROM answers WHERE submission_id=? AND question_id=?",sid,q.get("id"));row.add(ans.isEmpty()?"":answerText(ans.get(0),(String)q.get("type")));}line(csv,row);
+      List<Map<String,Object>> subs=db.queryForList(
+        "SELECT s.id,s.version_id AS versionId,u.name,u.email,s.status,s.submitted_at FROM submissions s JOIN users u ON u.id=s.user_id "
+        + "WHERE s.form_id=? AND s.status='SUBMITTED' ORDER BY s.last_saved_at",fid);
+      List<Map<String,Object>> qs=db.queryForList(
+        "SELECT q.id,q.external_id AS externalId,q.question_text AS text,q.question_type AS type FROM questions q "
+        + "JOIN form_versions v ON v.id=q.version_id WHERE v.form_id=? ORDER BY v.version_no DESC, q.sort_order",fid);
+      LinkedHashMap<String,Map<String,Object>> orderedQuestions=new LinkedHashMap<>();
+      for(Map<String,Object> q:qs){
+        String key=Objects.toString(q.get("externalId"),"Q"+q.get("id"));
+        orderedQuestions.putIfAbsent(key,q);
+      }
+      List<String> h=new ArrayList<>(List.of("Respondent","Email","Status","Progress %","Score","Submitted at"));
+      h.addAll(orderedQuestions.keySet());
+      line(csv,h);
+      for(Map<String,Object>s:subs){
+        long sid=((Number)s.get("id")).longValue();
+        long submissionVersion=((Number)s.get("versionId")).longValue();
+        List<Map<String,Object>> versionAnswers=db.queryForList(
+          "SELECT q.external_id AS externalId,q.id AS questionId,q.question_type AS type,a.id,a.selected_option_id,a.value_text,a.value_number,a.value_date "
+          + "FROM questions q LEFT JOIN answers a ON a.question_id=q.id AND a.submission_id=? "
+          + "WHERE q.version_id=?",sid,submissionVersion);
+        Map<String,String> answersByKey=new LinkedHashMap<>();
+        int answered=0;
+        for(Map<String,Object>rowAnswer:versionAnswers){
+          if(rowAnswer.get("id")!=null)answered++;
+          String key=Objects.toString(rowAnswer.get("externalId"),"Q"+rowAnswer.get("questionId"));
+          if(rowAnswer.get("id")!=null)answersByKey.put(key,answerText(rowAnswer,(String)rowAnswer.get("type")));
+        }
+        double progress=orderedQuestions.isEmpty()?0:Math.round(answered*10000.0/orderedQuestions.size())/100.0;
+        Object score=db.queryForObject("SELECT AVG(o.score) FROM answers a JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=? AND o.score IS NOT NULL AND o.is_na=0",Object.class,sid);
+        List<String> row=new ArrayList<>(List.of(str(s.get("name")),str(s.get("email")),str(s.get("status")),String.valueOf(progress),score==null?"":String.valueOf(Math.round(((Number)score).doubleValue()*100.0)/100.0),str(s.get("submitted_at"))));
+        for(String key:orderedQuestions.keySet())row.add(answersByKey.getOrDefault(key,""));
+        line(csv,row);
       }
     }
-    else {line(csv,List.of("Respondent","Email","Status","Q_ID","Section","Dimension","Question","Type","Answer","Score","Comment","Submitted at"));List<Map<String,Object>> allq=db.queryForList("SELECT q.id,q.external_id AS externalId,q.question_text AS text,q.question_type AS type,s.name AS section,d.name AS dimension FROM questions q JOIN form_versions v ON v.id=q.version_id JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id WHERE v.form_id=? ORDER BY v.version_no,s.sort_order,q.sort_order",fid);for(Map<String,Object>s:subs){long sid=((Number)s.get("id")).longValue();for(Map<String,Object>q:allq){List<Map<String,Object>> ans=db.queryForList("SELECT id,selected_option_id,value_text,value_number,value_date,remarks FROM answers WHERE submission_id=? AND question_id=?",sid,q.get("id"));Map<String,Object>x=ans.isEmpty()?Map.of():ans.get(0);line(csv,List.of(str(s.get("name")),str(s.get("email")),str(s.get("status")),Objects.toString(q.get("externalId"),"Q"+q.get("id")),str(q.get("section")),str(q.get("dimension")),str(q.get("text")),str(q.get("type")),ans.isEmpty()?"":answerText(x,(String)q.get("type")),ans.isEmpty()?"":str(score(x)),ans.isEmpty()?"":str(x.get("remarks")),str(s.get("submitted_at"))));}}}
-    String slug="form-"+fid;return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\""+slug+"-responses-"+format+".csv\"").contentType(MediaType.parseMediaType("text/csv; charset=UTF-8")).body(csv.toString().getBytes(StandardCharsets.UTF_8));
+    else {
+      List<Map<String,Object>> subs=db.queryForList("SELECT s.id,s.version_id AS versionId,u.name,u.email,s.status,s.submitted_at FROM submissions s JOIN users u ON u.id=s.user_id WHERE s.form_id=? AND s.status='SUBMITTED' ORDER BY s.last_saved_at",fid);
+      line(csv,List.of("Respondent","Email","Status","Q_ID","Section","Dimension","Question","Type","Answer","Score","Comment","Submitted at"));
+      for(Map<String,Object>s:subs){
+        long sid=((Number)s.get("id")).longValue();
+        long submissionVersion=((Number)s.get("versionId")).longValue();
+        List<Map<String,Object>> versionQuestions=db.queryForList(
+          "SELECT q.id,q.external_id AS externalId,q.question_text AS text,q.question_type AS type,s.name AS section,d.name AS dimension "
+          + "FROM questions q JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id "
+          + "WHERE q.version_id=? ORDER BY s.sort_order,q.sort_order", submissionVersion);
+        for(Map<String,Object>q:versionQuestions){
+          List<Map<String,Object>> ans=db.queryForList(
+            "SELECT id,selected_option_id,value_text,value_number,value_date,remarks FROM answers WHERE submission_id=? AND question_id=?", sid,q.get("id"));
+          if(ans.isEmpty()) continue;
+          Map<String,Object>x=ans.get(0);
+          line(csv,List.of(str(s.get("name")),str(s.get("email")),str(s.get("status")),Objects.toString(q.get("externalId"),"Q"+q.get("id")),str(q.get("section")),str(q.get("dimension")),str(q.get("text")),str(q.get("type")),answerText(x,(String)q.get("type")),str(score(x)),str(x.get("remarks")),str(s.get("submitted_at"))));
+        }
+      }
+    }
+    String slug="form-"+fid;
+    return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\""+slug+"-responses-"+format+".csv\"").contentType(MediaType.parseMediaType("text/csv; charset=UTF-8")).body(csv.toString().getBytes(StandardCharsets.UTF_8));
   }
 
   @GetMapping(value="/submissions/{sid}/export",produces="text/csv; charset=UTF-8") ResponseEntity<byte[]> exportPerson(@PathVariable long fid,@PathVariable long sid,Authentication a){
