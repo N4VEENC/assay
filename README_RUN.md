@@ -35,9 +35,25 @@ cmd /c "mysql -u root -p assay < db\schema.sql"
 
 Enter `password@1234` when prompted. If you created the database in MySQL Workbench, open `db/schema.sql`, select `assay`, and run the file once.
 
-`db/schema.sql` is the complete current database schema. Use it for a new database; there is no separate migration folder.
+`db/schema.sql` is the complete current database schema for a new database. Existing databases should be upgraded with the numbered files in `db/migrations/`, in filename order.
 
-The admin Respondents table can retrieve temporary passwords issued after schema setup. Older pending passwords need to be regenerated if the admin no longer has them. The encryption key is derived from `JWT_SECRET`. Keep that secret stable while temporary passwords are pending, or regenerate them after rotating it.
+Before upgrading an existing database, create a backup:
+
+```powershell
+mysqldump -u root -p assay > assay-backup.sql
+```
+
+Apply only migrations that add columns not already present:
+
+```powershell
+cmd /c "mysql -u root -p assay < db\migrations\20261201_respondent_temporary_password.sql"
+cmd /c "mysql -u root -p assay < db\migrations\20261204_respondent_activation.sql"
+cmd /c "mysql -u root -p assay < db\migrations\20261207_recoverable_temporary_password.sql"
+```
+
+Do not rerun a migration that already applied successfully. Do not run `db/schema.sql` against an existing database because it creates tables and can conflict with existing data.
+
+The admin Respondents table can retrieve temporary passwords issued after migration setup. Older pending passwords need to be regenerated if the admin no longer has them. The encryption key is derived from `JWT_SECRET`. Keep that secret stable while temporary passwords are pending, or regenerate them after rotating it.
 
 ## 2. Start the backend
 
