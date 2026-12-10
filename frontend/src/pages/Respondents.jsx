@@ -37,6 +37,7 @@ export function Respondents() {
   const [dialog, setDialog] = useState(null);
   const [changing, setChanging] = useState(false);
   const [changeError, setChangeError] = useState('');
+  const [exporting, setExporting] = useState(false);
   useEffect(() => {
     const refresh = () => { if (!document.hidden) setRevision(current => current + 1); };
     const timer = setInterval(refresh, 5000);
@@ -143,13 +144,34 @@ export function Respondents() {
     .sort(respondentSorts.find(item => item.value === sort).compare);
   const filtering = query.trim() || (!disabled && status !== 'All statuses');
 
+  const exportPendingPasswords = async () => {
+    if (!confirm('Download recoverable temporary passwords? Store and share this CSV securely.')) return;
+    setExporting(true);
+    try {
+      const response = await api.get('/admin/respondents/export/pending-passwords', { responseType: 'blob' });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'pending-temporary-passwords.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Pending password CSV downloaded');
+    } catch (cause) {
+      toast(msg(cause));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <>
       <AdminBar active="respondents" />
       <main className="page admin-list-page">
         <AdminListToolbar title="Respondents" otherView="Disabled" alternate={disabled} onViewChange={changeFilter}
           viewDisabled={generating} searchLabel="Search name or email" query={query} onSearch={setQuery}
-          action={<Link className="btn-solid" to="/admin/respondents/new">+ Add respondent</Link>}>
+          action={<div className="row respondent-list-actions"><button className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords'}</button><Link className="btn-solid" to="/admin/respondents/new">+ Add respondent</Link></div>}>
           {!disabled && <AdminListFilter type="status" label="Status" defaultValue="All statuses" value={status} items={accountStatuses} onChange={setStatus} />}
           <AdminListFilter type="sort" label="Sort" defaultValue="name" value={sort} items={respondentSorts} onChange={setSort} />
         </AdminListToolbar>

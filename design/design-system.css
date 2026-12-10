@@ -511,3 +511,5 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .answer-choice-box::after{content:'';position:absolute;width:7px;height:4px;left:3px;top:3px;border-left:2px solid var(--c-bg);border-bottom:2px solid var(--c-bg);transform:rotate(-45deg)}
 .answer-value{display:block;line-height:1.45}
 .answer-remarks{margin-top:var(--s-2)}
+.respondent-list-actions,.respondent-create-toolbar-actions{align-items:center;gap:var(--s-3);flex-wrap:wrap}
+.respondent-create-toolbar-actions{justify-content:flex-end}

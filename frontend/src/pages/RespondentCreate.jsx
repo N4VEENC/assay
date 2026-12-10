@@ -14,6 +14,7 @@ export default function RespondentCreate() {
   const [importErrors, setImportErrors] = useState([]);
   const [importError, setImportError] = useState('');
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const create = async (event) => {
     event.preventDefault();
@@ -59,6 +60,27 @@ export default function RespondentCreate() {
     }
   };
 
+  const exportPendingPasswords = async () => {
+    if (!confirm('Download recoverable temporary passwords? Store and share this CSV securely.')) return;
+    setExporting(true);
+    try {
+      const response = await api.get('/admin/respondents/export/pending-passwords', { responseType: 'blob' });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'pending-temporary-passwords.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Pending password CSV downloaded');
+    } catch (cause) {
+      toast(msg(cause));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <>
       <AdminBar active="respondents" />
@@ -68,7 +90,10 @@ export default function RespondentCreate() {
             <span className="eyebrow">Respondents</span>
             <h1 className="h2">Add respondent</h1>
           </div>
-          <Link className="link-btn" to="/admin/respondents">Back to respondents</Link>
+          <div className="row respondent-create-toolbar-actions">
+            <button type="button" className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords'}</button>
+            <Link className="link-btn" to="/admin/respondents">Back to respondents</Link>
+          </div>
         </div>
 
         <div className="respondent-create-options">

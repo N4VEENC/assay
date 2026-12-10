@@ -293,4 +293,13 @@ class SecurityRulesTest {
         .andExpect(status().isOk())
         .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(org.hamcrest.Matchers.containsString("Karthik Rajan")));
   }
+
+  @Test void pendingPasswordExportRequiresAdminRole() throws Exception {
+    mvc.perform(get("/api/admin/respondents/export/pending-passwords"))
+      .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/admin/respondents/export/pending-passwords")
+        .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT"))
+            .authorities(new SimpleGrantedAuthority("ROLE_RESPONDENT"))))
+      .andExpect(status().isForbidden());
+  }
 }

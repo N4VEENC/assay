@@ -46,6 +46,7 @@ Use the toast for confirmed saves, clipboard actions, downloads, and errors. Whe
 - **Publish drawer:** right-side `.drawer` with aligned date fields, a link to the Audience workspace, read-only link field with Copy, and a distinct action group for Publish, Regenerate, Open link and Unpublish. After unpublishing, show an on-screen confirmation and a closed status beside the link; offer Publish to reopen.
 - **Auth pages:** two-column `.auth-layout`, brand and a short line on the left, form on the right.
 - **Multiple-choice help badge:** compact hairline `.choice-help-badge` shown only above MULTI options with the copy `More than one option can be selected`; no card treatment or shadow.
+- **Pending password export:** Respondents and Add respondent surfaces provide `Export pending passwords`. The download contains active respondents who still require a password change, including name, email, recoverable temporary password, expiry and status. The CSV is spreadsheet-safe and not cached.
 
 ## Responsive and accessibility
 

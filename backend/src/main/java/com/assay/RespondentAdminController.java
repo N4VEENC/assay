@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -66,4 +68,13 @@ class RespondentAdminController {
   @DeleteMapping("/{id}/permanent")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void deletePermanent(@PathVariable long id) { service.deletePermanent(id); }
+
+  @GetMapping(value="/export/pending-passwords", produces="text/csv")
+  ResponseEntity<byte[]> exportPendingPasswords() {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"pending-temporary-passwords.csv\"")
+        .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+        .body(service.exportPendingPasswordsCsv());
+  }
 }

@@ -134,6 +134,40 @@ class RespondentAdminService {
     if (deleted == 0) throw Util.err(404, "Disabled respondent not found");
   }
 
+  byte[] exportPendingPasswordsCsv() {
+    List<Map<String, Object>> rows = db.queryForList("SELECT name,email_normalized,temporary_password_ciphertext,temporary_password_expires_at FROM users "
+        + "WHERE role='RESPONDENT' AND status='ACTIVE' AND must_change_password=TRUE AND temporary_password_ciphertext IS NOT NULL "
+        + "ORDER BY name,email_normalized");
+    StringBuilder csv = new StringBuilder("\uFEFF");
+    appendCsvRow(csv, List.of("S.No","Name","Email","Temporary Password","Expires At","Status"));
+    int serial = 0;
+    Instant now = Instant.now();
+    for (Map<String, Object> row : rows) {
+      String email = String.valueOf(row.get("email_normalized"));
+      String password;
+      try {
+        password = temporaryPasswords.decrypt((String) row.get("temporary_password_ciphertext"), email);
+      } catch (IllegalStateException | ClassCastException error) {
+        continue;
+      }
+      Timestamp expires = (Timestamp) row.get("temporary_password_expires_at");
+      String expiresAt = expires == null ? "" : expires.toInstant().toString();
+      String status = expires == null || expires.toInstant().isAfter(now) ? "Pending password change" : "Expired";
+      appendCsvRow(csv, List.of(String.valueOf(++serial), String.valueOf(row.get("name")), email, password, expiresAt, status));
+    }
+    return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  }
+
+  private void appendCsvRow(StringBuilder csv, List<String> values) {
+    csv.append(values.stream().map(this::csvCell).collect(java.util.stream.Collectors.joining(","))).append("\r\n");
+  }
+
+  private String csvCell(String value) {
+    String safe = value == null ? "" : value;
+    if (!safe.isEmpty() && "=+-@".indexOf(safe.charAt(0)) >= 0) safe = "'" + safe;
+    return "\"" + safe.replace("\"", "\"\"") + "\"";
+  }
+
   private void revokeRefreshTokens(long id) {
     db.update("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", Timestamp.from(Instant.now()), id);
   }

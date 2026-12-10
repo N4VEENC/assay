@@ -151,4 +151,24 @@ class RespondentAdminServiceTest {
 
     assertEquals(404, assertThrows(ResponseStatusException.class, () -> service.deletePermanent(41L)).getStatusCode().value());
   }
+
+  @Test void exportsOnlyRecoverablePendingPasswordsAsProtectedCsv() {
+    String email = "=ravi@example.com";
+    String password = "test-temporary-password";
+    when(db.queryForList("SELECT name,email_normalized,temporary_password_ciphertext,temporary_password_expires_at FROM users "
+        + "WHERE role='RESPONDENT' AND status='ACTIVE' AND must_change_password=TRUE AND temporary_password_ciphertext IS NOT NULL "
+        + "ORDER BY name,email_normalized"))
+        .thenReturn(List.of(Map.of("name", "=Ravi Patel", "email_normalized", email,
+            "temporary_password_ciphertext", cipher.encrypt(password, email),
+            "temporary_password_expires_at", Timestamp.from(Instant.now().plusSeconds(3600)))));
+
+    String csv = new String(service.exportPendingPasswordsCsv(), StandardCharsets.UTF_8);
+
+    assertTrue(csv.startsWith("\uFEFF"));
+    assertTrue(csv.contains("\"S.No\",\"Name\",\"Email\",\"Temporary Password\",\"Expires At\",\"Status\""));
+    assertTrue(csv.contains("\"'=Ravi Patel\""));
+    assertTrue(csv.contains("\"'=ravi@example.com\""));
+    assertTrue(csv.contains("\"test-temporary-password\""));
+    assertTrue(csv.contains("\"Pending password change\""));
+  }
 }
