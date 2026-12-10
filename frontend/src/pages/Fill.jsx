@@ -80,7 +80,8 @@ export default function Fill() {
     if (CHOICE.includes(q.type)) return (
       <div className="choice-list">{q.options.map((o) => {
         const i = (a.optionIds || []).indexOf(o.id), on = i >= 0;
-        return <button key={o.id} className={'choice' + (on ? ' is-selected' : '')} onClick={() => pick(q, o)}><span className="choice__mark">{q.type === 'RANKING' && on ? i + 1 : ''}</span>{o.label}</button>;
+        const shapeClass = q.type === 'MULTI' ? ' choice--multi' : q.type === 'RANKING' ? ' choice--ranking' : '';
+        return <button key={o.id} type="button" aria-pressed={on} className={'choice' + shapeClass + (on ? ' is-selected' : '')} onClick={() => pick(q, o)}><span className="choice__mark" aria-hidden="true">{q.type === 'RANKING' && on ? i + 1 : ''}</span>{o.label}</button>;
       })}</div>
     );
     if (['SCALE', 'RATING', 'NPS'].includes(q.type)) {
@@ -122,6 +123,7 @@ export default function Fill() {
         <div className="question-context"><span className="dimension-label">{q.dimensionName}</span><span className="eyebrow">{q.externalId || q.id}</span></div>
         <p className={'question-text' + (small ? ' question-text--sm' : '')}>{q.text}{q.mandatory && <em> *</em>}</p>
         {q.helpText && <p className="muted">Evidence: {q.helpText}</p>}
+        {q.type === 'MULTI' && <span className="choice-help-badge">More than one option can be selected</span>}
         {widget(q)}
         <div className="comment-field"><label className="field-label">Optional comment</label>
           <textarea className="comment-input" rows={2} placeholder="Add a comment if needed" value={a.remarks ?? ''} onChange={(e) => set(q, { remarks: e.target.value })} />

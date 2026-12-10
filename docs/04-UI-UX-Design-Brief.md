@@ -45,6 +45,7 @@ Use the toast for confirmed saves, clipboard actions, downloads, and errors. Whe
 - **Responses:** tabs Respondents, By question, Scores. Right side: "Export all, wide" and "Export all, long" links. Respondents lists every response version and has a version filter with All versions; row click opens person detail (key-value strip, answers grouped by section, Download CSV solid button). By question and Scores have version dropdowns; By question also has a section dropdown showing section code and full name, rows with answer distribution stacked bar, and a nested answer table. Scores show score rows per dimension (dot on a 1 to 4 track with dashed target line), then the question heat strip.
 - **Publish drawer:** right-side `.drawer` with aligned date fields, a link to the Audience workspace, read-only link field with Copy, and a distinct action group for Publish, Regenerate, Open link and Unpublish. After unpublishing, show an on-screen confirmation and a closed status beside the link; offer Publish to reopen.
 - **Auth pages:** two-column `.auth-layout`, brand and a short line on the left, form on the right.
+- **Multiple-choice help badge:** compact hairline `.choice-help-badge` shown only above MULTI options with the copy `More than one option can be selected`; no card treatment or shadow.
 
 ## Responsive and accessibility
 

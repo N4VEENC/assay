@@ -93,6 +93,20 @@ export function Person() {
   if (!d) return <><AdminBar id={id} active="responses" /><div className="page muted">Loading</div></>;
   const s = d.submission;
   const download = async () => { try { const r=await api.get(`/forms/${id}/submissions/${sid}/export`,{responseType:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(r.data);a.download=s.name.toLowerCase().replace(/\s+/g,'-')+'-response.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('CSV download started'); } catch(e) { toast(msg(e)); } };
+  const renderAnswer = (q) => {
+    if (!q.answerText) return <span className="muted">—</span>;
+    if (q.type === 'RANKING') {
+      const parts = q.answerText.split(' | ').map((part) => {
+        const match = part.match(/^([0-9]+)\.\s*(.*)$/);
+        return match ? { rank: match[1], label: match[2] } : { rank: '', label: part };
+      });
+      return <div className="answer-choice-list" aria-label="Ranked answers">{parts.map((part, index) => <div className="answer-choice-row" key={`${part.rank}-${index}`}><span className="answer-choice-number">{part.rank}</span><span>{part.label}</span></div>)}</div>;
+    }
+    if (q.type === 'MULTI') {
+      return <div className="answer-choice-list" aria-label="Selected answers">{q.answerText.split(' | ').map((label, index) => <div className="answer-choice-row" key={`${label}-${index}`}><span className="answer-choice-box" aria-hidden="true"/><span>{label}</span></div>)}</div>;
+    }
+    return <span className="answer-value">{q.answerText}</span>;
+  };
   return (
     <>
       <AdminBar id={id} active="responses" />
@@ -106,16 +120,18 @@ export function Person() {
           <section key={sec.id}>
             <h3 className="eyebrow rule-title person-section-title">{sec.code} · {sec.name}</h3>
             <TableScroll label={`Answers in ${sec.name}`} pinFirst>
-            <table className="table"><tbody>
+            <table className="table person-answer-table"><thead><tr><th className="person-answer-id">ID</th><th>Question</th><th>Answer</th><th className="person-answer-score">Score</th></tr></thead>
+              <tbody>
               {sec.questions.map((q) => (
                 <tr key={q.id}>
-                  <td className="mono">{q.externalId || q.id}</td>
-                  <td className="table-prose">{q.text}<br /><span className="muted detail-dimension">{q.dimensionName}</span></td>
-                  <td className={q.answerText ? 'table-prose answer-cell' : 'table-prose answer-cell muted'}>{q.answerText ?? '—'}{q.remarks && <div className="muted answer-remarks">{q.remarks}</div>}</td>
-                  <td className="num">{q.score ?? ''}</td>
+                  <td className="mono person-answer-id">{q.externalId || `Q${q.id}`}</td>
+                  <td className="table-prose person-question"><span className="person-question-text">{q.text}</span><span className="muted detail-dimension">{q.dimensionName}</span></td>
+                  <td className={q.answerText ? 'table-prose answer-cell person-answer' : 'table-prose answer-cell person-answer muted'}>{renderAnswer(q)}{q.remarks && <div className="muted answer-remarks">Comment: {q.remarks}</div>}</td>
+                  <td className="mono person-answer-score">{q.score ?? '—'}</td>
                 </tr>
               ))}
-            </tbody></table>
+              </tbody>
+            </table>
             </TableScroll>
           </section>
         ))}
