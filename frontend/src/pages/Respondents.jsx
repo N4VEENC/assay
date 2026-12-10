@@ -171,7 +171,7 @@ export function Respondents() {
       <main className="page admin-list-page">
         <AdminListToolbar title="Respondents" otherView="Disabled" alternate={disabled} onViewChange={changeFilter}
           viewDisabled={generating} searchLabel="Search name or email" query={query} onSearch={setQuery}
-          action={<div className="row respondent-list-actions"><button className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords'}</button><Link className="btn-solid" to="/admin/respondents/new">+ Add respondent</Link></div>}>
+          action={<div className="row respondent-list-actions"><button className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords ↓'}</button><Link className="btn-solid" to="/admin/respondents/new">+ Add respondent</Link></div>}>
           {!disabled && <AdminListFilter type="status" label="Status" defaultValue="All statuses" value={status} items={accountStatuses} onChange={setStatus} />}
           <AdminListFilter type="sort" label="Sort" defaultValue="name" value={sort} items={respondentSorts} onChange={setSort} />
         </AdminListToolbar>

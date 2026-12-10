@@ -25,8 +25,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/admin/respondents")
 class RespondentAdminController {
-  record CreateRequest(String name, String email) {}
+  record CreateRequest(String name, String email, String temporaryPasswordExpiresAt) {}
   record StatusRequest(String status) {}
+  record ExpiryRequest(String temporaryPasswordExpiresAt) {}
   private final RespondentAdminService service;
 
   RespondentAdminController(RespondentAdminService service) { this.service = service; }
@@ -42,13 +43,15 @@ class RespondentAdminController {
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
   Map<String, Object> create(@RequestBody CreateRequest request) {
-    return service.create(request == null ? null : request.name(), request == null ? null : request.email());
+    return service.create(request == null ? null : request.name(), request == null ? null : request.email(),
+        request == null ? null : request.temporaryPasswordExpiresAt());
   }
 
   @PostMapping(value = "/import", consumes = "multipart/form-data")
   @ResponseStatus(HttpStatus.CREATED)
-  Map<String, Object> importCsv(@RequestParam("file") MultipartFile file) throws IOException {
-    return service.importCsv(new String(file.getBytes(), java.nio.charset.StandardCharsets.UTF_8));
+  Map<String, Object> importCsv(@RequestParam("file") MultipartFile file,
+      @RequestParam(value = "temporaryPasswordExpiresAt", required = false) String temporaryPasswordExpiresAt) throws IOException {
+    return service.importCsv(new String(file.getBytes(), java.nio.charset.StandardCharsets.UTF_8), temporaryPasswordExpiresAt);
   }
 
   @ExceptionHandler(RespondentImportFailed.class)
@@ -58,7 +61,9 @@ class RespondentAdminController {
   }
 
   @PostMapping("/{id}/temporary-password")
-  Map<String, Object> regenerate(@PathVariable long id) { return service.regenerate(id); }
+  Map<String, Object> regenerate(@PathVariable long id, @RequestBody(required=false) ExpiryRequest request) {
+    return service.regenerate(id, request == null ? null : request.temporaryPasswordExpiresAt());
+  }
 
   @GetMapping("/{id}/temporary-password")
   ResponseEntity<Map<String, Object>> temporaryPassword(@PathVariable long id) {

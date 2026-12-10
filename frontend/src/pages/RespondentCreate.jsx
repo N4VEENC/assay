@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, fmt, toast } from '../components.jsx';
+import PasswordExpiryField, { defaultPasswordExpiryParts, passwordExpiryToIso } from '../components/PasswordExpiryField.jsx';
 import TableScroll from '../components/TableScroll.jsx';
 
 export default function RespondentCreate() {
@@ -15,13 +16,18 @@ export default function RespondentCreate() {
   const [importError, setImportError] = useState('');
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [manualExpiry, setManualExpiry] = useState(defaultPasswordExpiryParts());
+  const [bulkExpiry, setBulkExpiry] = useState(defaultPasswordExpiryParts());
 
   const create = async (event) => {
     event.preventDefault();
     setError('');
     setSaving(true);
     try {
-      const { data } = await api.post('/admin/respondents', form);
+      const expiresAt = manualExpiry.date ? passwordExpiryToIso(manualExpiry) : null;
+      if (manualExpiry.date && !expiresAt) { setError('Choose a valid future expiry date and time.'); setSaving(false); return; }
+      if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) { setError('Temporary password expiry must be in the future.'); setSaving(false); return; }
+      const { data } = await api.post('/admin/respondents', { ...form, temporaryPasswordExpiresAt: expiresAt });
       setCredential(data);
       setForm({ name: '', email: '' });
     } catch (cause) {
@@ -45,10 +51,14 @@ export default function RespondentCreate() {
     setImportErrors([]);
     setImportError('');
     if (!file) { setImportError('Choose a CSV file.'); return; }
+    const expiresAt = bulkExpiry.date ? passwordExpiryToIso(bulkExpiry) : null;
+    if (bulkExpiry.date && !expiresAt) { setImportError('Choose a valid expiry date and time.'); return; }
+    if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) { setImportError('Temporary password expiry must be in the future.'); return; }
     setImporting(true);
     try {
       const body = new FormData();
       body.append('file', file);
+      if (expiresAt) body.append('temporaryPasswordExpiresAt', expiresAt);
       const { data } = await api.post('/admin/respondents/import', body);
       navigate('/admin/respondents', { state: { importedRespondents: data.respondents } });
     } catch (cause) {
@@ -91,7 +101,7 @@ export default function RespondentCreate() {
             <h1 className="h2">Add respondent</h1>
           </div>
           <div className="row respondent-create-toolbar-actions">
-            <button type="button" className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords'}</button>
+            <button type="button" className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords ↓'}</button>
             <Link className="link-btn" to="/admin/respondents">Back to respondents</Link>
           </div>
         </div>
@@ -123,11 +133,12 @@ export default function RespondentCreate() {
               </section>
             ) : (
               <form className="respondent-create-form" onSubmit={create}>
-                <p className="muted respondent-create-intro">Temporary passwords expire after 48 hours.</p>
+                <p className="muted respondent-create-intro">Temporary passwords default to 7 days and can use a custom expiry.</p>
                 <div className="field-grid">
                   <label><span className="field-label">Name</span><input autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
                   <label><span className="field-label">Email</span><input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
                 </div>
+                <PasswordExpiryField label="Temporary password expires" value={manualExpiry} onChange={setManualExpiry} />
                 {error && <p className="error-text respondents-error" role="alert">{error}</p>}
                 <div className="row respondent-create-actions">
                   <button className="btn-solid" disabled={saving}>{saving ? 'Creating…' : 'Create account'}</button>
@@ -143,6 +154,7 @@ export default function RespondentCreate() {
             </div>
             <form className="respondent-import-form" onSubmit={importCsv}>
               <p className="muted respondent-create-intro">Name and email columns accept common header variants. Extra columns are ignored.</p>
+              <PasswordExpiryField label="All imported passwords expire" value={bulkExpiry} onChange={setBulkExpiry} />
               <span className="field-label">CSV file</span>
               <label className="respondent-import-file-control" htmlFor="respondent-csv">
                 <input id="respondent-csv" type="file" aria-label="CSV file" accept=".csv,text/csv" onChange={event => {

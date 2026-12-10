@@ -47,6 +47,7 @@ Use the toast for confirmed saves, clipboard actions, downloads, and errors. Whe
 - **Auth pages:** two-column `.auth-layout`, brand and a short line on the left, form on the right.
 - **Multiple-choice help badge:** compact hairline `.choice-help-badge` shown only above MULTI options with the copy `More than one option can be selected`; no card treatment or shadow.
 - **Pending password export:** Respondents and Add respondent surfaces provide `Export pending passwords`. The download contains active respondents who still require a password change, including name, email, recoverable temporary password, expiry and status. The CSV is spreadsheet-safe and not cached.
+- **Temporary-password expiry:** Manual and bulk respondent creation use the calendar plus custom hour, minute and AM/PM dropdown. The default is 7 days, clearing the date uses the default, and past expiry values show an inline error.
 
 ## Responsive and accessibility
 

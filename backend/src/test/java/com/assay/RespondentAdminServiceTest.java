@@ -171,4 +171,24 @@ class RespondentAdminServiceTest {
     assertTrue(csv.contains("\"test-temporary-password\""));
     assertTrue(csv.contains("\"Pending password change\""));
   }
+
+  @Test void acceptsCustomFutureTemporaryPasswordExpiry() {
+    String expiry = Instant.now().plusSeconds(86400).toString();
+    when(db.queryForList("SELECT id FROM users WHERE email_normalized=?", "ravi@example.com")).thenReturn(List.of());
+    when(passwords.encode(anyString())).thenReturn("bcrypt-hash");
+    doAnswer(invocation -> { KeyHolder holder = invocation.getArgument(1); holder.getKeyList().add(Map.of("id",41L)); return 1; })
+      .when(db).update(any(PreparedStatementCreator.class), any(KeyHolder.class));
+
+    Map<String,Object> created = service.create("Ravi","ravi@example.com",expiry);
+
+    assertEquals(expiry, created.get("temporaryPasswordExpiresAt"));
+  }
+
+  @Test void rejectsPastTemporaryPasswordExpiry() {
+    when(db.queryForList("SELECT id FROM users WHERE email_normalized=?", "ravi@example.com")).thenReturn(List.of());
+    String past = Instant.now().minusSeconds(60).toString();
+    ResponseStatusException error = assertThrows(ResponseStatusException.class,
+      () -> service.create("Ravi","ravi@example.com",past));
+    assertEquals(400,error.getStatusCode().value());
+  }
 }

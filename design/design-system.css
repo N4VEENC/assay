@@ -513,3 +513,9 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .answer-remarks{margin-top:var(--s-2)}
 .respondent-list-actions,.respondent-create-toolbar-actions{align-items:center;gap:var(--s-3);flex-wrap:wrap}
 .respondent-create-toolbar-actions{justify-content:flex-end}
+.password-expiry-field{min-width:0;margin-top:var(--s-4);max-width:920px}
+.password-expiry-row{display:grid;grid-template-columns:minmax(180px,1fr) minmax(260px,.75fr);gap:var(--s-3);align-items:end}
+.password-expiry-row input[type="date"]{min-height:44px}
+.password-expiry-time{display:grid;grid-template-columns:76px 76px 92px;gap:var(--s-2);align-items:end}
+.password-expiry-field small{display:block;margin-top:var(--s-2)}
+@media(max-width:600px){.password-expiry-row{grid-template-columns:1fr}.password-expiry-time{grid-template-columns:minmax(76px,1fr) minmax(76px,1fr) minmax(92px,1fr)}}

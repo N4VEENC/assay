@@ -3,6 +3,7 @@ package com.assay;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -17,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class RespondentAdminService {
-  private static final Duration TEMPORARY_PASSWORD_LIFETIME = Duration.ofHours(48);
+  private static final Duration TEMPORARY_PASSWORD_LIFETIME = Duration.ofDays(7);
   private final JdbcTemplate db;
   private final PasswordEncoder passwords;
   private final TemporaryPasswordCipher temporaryPasswords;
@@ -69,16 +70,27 @@ class RespondentAdminService {
 
   @Transactional
   Map<String, Object> create(String name, String email) {
+    return create(name, email, null);
+  }
+
+  @Transactional
+  Map<String, Object> create(String name, String email, String temporaryPasswordExpiresAt) {
     String cleanName = name == null ? "" : name.trim();
     if (cleanName.isEmpty() || cleanName.length() > 150) throw Util.err(400, "Name is required and must be 150 characters or fewer");
     String cleanEmail = normalizeEmail(email);
     if (cleanEmail.length() > 255 || !cleanEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw Util.err(400, "Enter a valid email address");
     if (!db.queryForList("SELECT id FROM users WHERE email_normalized=?", cleanEmail).isEmpty()) throw Util.err(409, "An account with this email already exists");
-    return createWithTemporaryPassword(cleanName, cleanEmail);
+    return createWithTemporaryPassword(cleanName, cleanEmail, resolveExpiry(temporaryPasswordExpiresAt));
   }
 
   @Transactional
   Map<String, Object> importCsv(String csv) {
+    return importCsv(csv, null);
+  }
+
+  @Transactional
+  Map<String, Object> importCsv(String csv, String temporaryPasswordExpiresAt) {
+    Timestamp expiresAt = resolveExpiry(temporaryPasswordExpiresAt);
     RespondentCsvImporter.Parsed parsed = RespondentCsvImporter.parse(csv);
     Set<String> emailSet = new LinkedHashSet<>();
     parsed.candidates().forEach(candidate -> emailSet.add(candidate.email()));
@@ -94,7 +106,7 @@ class RespondentAdminService {
 
     List<Map<String, Object>> created = new java.util.ArrayList<>();
     for (RespondentCsvImporter.Entry entry : parsed.entries()) {
-      Map<String, Object> account = createWithTemporaryPassword(entry.name(), entry.email());
+      Map<String, Object> account = createWithTemporaryPassword(entry.name(), entry.email(), expiresAt);
       Map<String, Object> summary = new java.util.LinkedHashMap<>();
       summary.put("id", account.get("id"));
       summary.put("name", account.get("name"));
@@ -106,11 +118,16 @@ class RespondentAdminService {
 
   @Transactional
   Map<String, Object> regenerate(long respondentId) {
+    return regenerate(respondentId, null);
+  }
+
+  @Transactional
+  Map<String, Object> regenerate(long respondentId, String temporaryPasswordExpiresAt) {
     List<Map<String, Object>> respondents = db.queryForList("SELECT id,name,email FROM users WHERE id=? AND role='RESPONDENT' AND status='ACTIVE'", respondentId);
     if (respondents.isEmpty()) throw Util.err(404, "Respondent not found");
     Map<String, Object> respondent = respondents.get(0);
     String password = Util.random(18);
-    Timestamp expiresAt = expiry();
+    Timestamp expiresAt = resolveExpiry(temporaryPasswordExpiresAt);
     String encrypted = temporaryPasswords.encrypt(password, normalizeEmail((String) respondent.get("email")));
     int changed = db.update("UPDATE users SET password_hash=?,must_change_password=TRUE,temporary_password_expires_at=?,activated_at=NULL,temporary_password_ciphertext=? WHERE id=? AND status='ACTIVE'",
         passwords.encode(password), expiresAt, encrypted, respondentId);
@@ -172,13 +189,13 @@ class RespondentAdminService {
     db.update("UPDATE refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL", Timestamp.from(Instant.now()), id);
   }
 
-  private Map<String, Object> createWithTemporaryPassword(String name, String email) {
+  private Map<String, Object> createWithTemporaryPassword(String name, String email, Timestamp expiresAt) {
     String password = Util.random(18);
-    Timestamp expiresAt = expiry();
+    Timestamp expiry = expiresAt == null ? expiry() : expiresAt;
     try {
       long id = Util.insert(db, "INSERT INTO users(name,email,email_normalized,password_hash,role,status,must_change_password,temporary_password_expires_at,temporary_password_ciphertext) VALUES(?,?,?,?, 'RESPONDENT','ACTIVE',TRUE,?,?)",
-          name, email, email, passwords.encode(password), expiresAt, temporaryPasswords.encrypt(password, email));
-      return temporaryPasswordResponse(id, name, email, password, expiresAt);
+          name, email, email, passwords.encode(password), expiry, temporaryPasswords.encrypt(password, email));
+      return temporaryPasswordResponse(id, name, email, password, expiry);
     } catch (DuplicateKeyException e) {
       throw Util.err(409, "An account with this email already exists");
     }
@@ -190,4 +207,15 @@ class RespondentAdminService {
 
   private Timestamp expiry() { return Timestamp.from(Instant.now().plus(TEMPORARY_PASSWORD_LIFETIME)); }
   private String normalizeEmail(String email) { return email == null ? "" : email.trim().toLowerCase(Locale.ROOT); }
+
+  private Timestamp resolveExpiry(String temporaryPasswordExpiresAt) {
+    if (temporaryPasswordExpiresAt == null || temporaryPasswordExpiresAt.isBlank()) return expiry();
+    try {
+      Timestamp expires = Timestamp.from(Instant.parse(temporaryPasswordExpiresAt));
+      if (!expires.toInstant().isAfter(Instant.now())) throw Util.err(400, "Temporary password expiry must be in the future");
+      return expires;
+    } catch (DateTimeParseException e) {
+      throw Util.err(400, "Invalid expiry date format, use ISO 8601 format");
+    }
+  }
 }
