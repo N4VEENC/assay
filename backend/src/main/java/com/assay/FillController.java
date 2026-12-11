@@ -4,13 +4,28 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api")
@@ -49,19 +64,23 @@ public class FillController {
     Integer inv = db.queryForObject("SELECT COUNT(*) FROM form_assignments WHERE form_id=?", Integer.class, fid);
     if (inv != null && inv > 0 && db.queryForList("SELECT id FROM form_assignments WHERE form_id=? AND email=?", fid, Util.claim(a, "email").toLowerCase()).isEmpty())
       throw Util.err(403, "You are not invited to this form.");
-    List<Map<String, Object>> ex = db.queryForList("SELECT id,status FROM submissions WHERE form_id=? AND user_id=?", fid, uid);
+    List<Map<String, Object>> ex = db.queryForList("SELECT id,status,version_id AS versionId FROM submissions WHERE form_id=? AND user_id=?", fid, uid);
     if (ex.isEmpty()) {
       try {
         long id = Util.insert(db, "INSERT INTO submissions(form_id,version_id,user_id,status) VALUES(?,?,?,'DRAFT')", fid, f.get("vid"), uid);
         db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'CREATED',?)", id, uid);
         return Map.of("submissionId", id, "status", "DRAFT");
-      } catch (DuplicateKeyException e) { ex = db.queryForList("SELECT id,status FROM submissions WHERE form_id=? AND user_id=?", fid, uid); }
+      } catch (DuplicateKeyException e) { ex = db.queryForList("SELECT id,status,version_id AS versionId FROM submissions WHERE form_id=? AND user_id=?", fid, uid); }
+    }
+    if (!ex.isEmpty() && (("DRAFT".equals(ex.get(0).get("status"))||"SUBMITTED".equals(ex.get(0).get("status"))) && ((Number)ex.get(0).get("versionId")).longValue()!=((Number)f.get("vid")).longValue())) {
+      preparePublicLatestDraft(((Number)ex.get(0).get("id")).longValue(),((Number)f.get("vid")).longValue(),uid);
+      ex=db.queryForList("SELECT id,status,version_id AS versionId FROM submissions WHERE form_id=? AND user_id=?",fid,uid);
     }
     return Map.of("submissionId", ex.get(0).get("id"), "status", ex.get(0).get("status"));
   }
 
   Map<String, Object> mine(long id, Authentication a) {
-    List<Map<String, Object>> r = db.queryForList("SELECT s.id,s.form_id,s.version_id,s.status,s.row_version,f.title,f.status AS fstatus,f.deleted_at,v.version_no,v.expires_at,v.opens_at,v.settings_json FROM submissions s JOIN forms f ON f.id=s.form_id JOIN form_versions v ON v.id=s.version_id WHERE s.id=? AND s.user_id=?", id, Util.uid(a));
+    List<Map<String, Object>> r = db.queryForList("SELECT s.id,s.form_id,s.version_id,s.status,s.row_version,f.title,f.status AS fstatus,f.deleted_at,f.published_version_id AS publishedVersionId,v.version_no,v.expires_at,v.opens_at,v.settings_json FROM submissions s JOIN forms f ON f.id=s.form_id JOIN form_versions v ON v.id=s.version_id WHERE s.id=? AND s.user_id=?", id, Util.uid(a));
     if (r.isEmpty()) throw Util.err(404, "Not found");
     if (r.get(0).get("deleted_at") != null) throw Util.err(410, "This form is closed.");
     return r.get(0);
@@ -77,6 +96,14 @@ public class FillController {
   @GetMapping("/submissions/{id}")
   Map<String, Object> get(@PathVariable long id, Authentication a) {
     Map<String, Object> s = mine(id, a);
+    long publishedVersion = ((Number) s.get("publishedVersionId")).longValue();
+    long submissionVersion = ((Number) s.get("version_id")).longValue();
+    Map<String,Object> settings = Util.jsonMap(s.get("settings_json"));
+    boolean submittedEditable = "SUBMITTED".equals(s.get("status")) && (settings == null || !Boolean.FALSE.equals(settings.get("allowEditAfterSubmit")));
+    if (publishedVersion != submissionVersion && ("DRAFT".equals(s.get("status")) || submittedEditable)) {
+      preparePublicLatestDraft(id, publishedVersion, Util.uid(a));
+      s = mine(id, a);
+    }
     long vid = ((Number) s.get("version_id")).longValue();
     List<Map<String, Object>> secs = db.queryForList("SELECT id,code,name FROM sections WHERE version_id=? ORDER BY sort_order", vid);
     List<Map<String, Object>> qs = db.queryForList("SELECT q.id,q.external_id AS externalId,q.section_id AS sectionId,q.dimension_id AS dimensionId,d.name AS dimensionName,q.question_text AS text,q.question_type AS type,q.help_text AS helpText,q.mandatory,q.validation_json AS validation,q.config_json AS config FROM questions q JOIN dimensions d ON d.id=q.dimension_id WHERE q.version_id=? ORDER BY q.sort_order", vid);
@@ -101,8 +128,10 @@ public class FillController {
     for (Map<String, Object> sec : secs) sec.put("questions", qs.stream().filter(q -> q.get("sectionId").equals(sec.get("id"))).toList());
     Map<String, Object> m = new LinkedHashMap<>();
     m.put("id", id); m.put("formTitle", s.get("title")); m.put("status", s.get("status")); m.put("rowVersion", s.get("row_version"));
-    Map<String,Object> settings=Util.jsonMap(s.get("settings_json"));
-    m.put("formId",s.get("form_id"));m.put("versionNo", s.get("version_no")); m.put("expiresAt", s.get("expires_at")); m.put("readOnly", closed(s));m.put("allowEditAfterSubmit",settings==null||!Boolean.FALSE.equals(settings.get("allowEditAfterSubmit"))); m.put("sections", secs);
+    settings=Util.jsonMap(s.get("settings_json"));
+    publishedVersion = ((Number) s.get("publishedVersionId")).longValue();
+    boolean formUpdated = publishedVersion != vid;
+    m.put("formId",s.get("form_id"));m.put("versionNo", s.get("version_no")); m.put("expiresAt", s.get("expires_at")); m.put("readOnly", closed(s));m.put("allowEditAfterSubmit",settings==null||!Boolean.FALSE.equals(settings.get("allowEditAfterSubmit"))); m.put("sections", secs);m.put("publishedVersionId",publishedVersion);m.put("formUpdated",formUpdated);m.put("changes",formUpdated?changes(vid,publishedVersion):List.of());
     return m;
   }
 
@@ -110,6 +139,7 @@ public class FillController {
   @Transactional
   public Map<String, Object> save(@PathVariable long id, @RequestBody Map<String, List<Map<String, Object>>> body, @RequestHeader(value = "If-Match", required = false) String im, Authentication a) {
     Map<String, Object> s = mine(id, a);
+    if(s.get("publishedVersionId")!=null&&((Number)s.get("publishedVersionId")).longValue()!=((Number)s.get("version_id")).longValue())throw Util.err(409,"The form was updated. Reload and review the latest version before continuing.");
     if (closed(s)) throw Util.err(410, "This form is closed.");
     if (im != null && !im.replace("\"", "").equals(String.valueOf(s.get("row_version")))) throw Util.err(409, "Updated elsewhere");
     long vid = ((Number) s.get("version_id")).longValue();
@@ -161,11 +191,30 @@ public class FillController {
   ResponseEntity<Map<String, Object>> submit(@PathVariable long id, Authentication a) {
     Map<String, Object> s = mine(id, a);
     if (closed(s)) throw Util.err(410, "This form is closed.");
+    if(s.get("publishedVersionId")!=null&&((Number)s.get("publishedVersionId")).longValue()!=((Number)s.get("version_id")).longValue())throw Util.err(409,"The form was updated. Reload and review the latest version before continuing.");
     List<Map<String, Object>> missing = db.queryForList("SELECT q.id AS questionId,q.external_id AS externalId,'REQUIRED' AS reason FROM questions q WHERE q.version_id=? AND q.mandatory=1 AND NOT EXISTS(SELECT 1 FROM answers a WHERE a.submission_id=? AND a.question_id=q.id AND " + Util.HAS + ") ORDER BY q.sort_order", s.get("version_id"), id);
     if (!missing.isEmpty()) return ResponseEntity.status(422).body(Map.of("status", 422, "message", "Required answers missing", "fieldErrors", List.of(), "missing", missing));
     Timestamp now = Timestamp.from(Instant.now());
     db.update("UPDATE submissions SET status='SUBMITTED',submitted_at=COALESCE(submitted_at,?),last_saved_at=? WHERE id=?", now, now, id);
     db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'SUBMITTED',?)", id, Util.uid(a));
     return ResponseEntity.ok(Map.of("status", "SUBMITTED", "submittedAt", now));
+  }
+
+  private List<Map<String,Object>> changes(long oldVersion,long newVersion){
+    List<Map<String,Object>> oldQ=db.queryForList("SELECT id,external_id AS externalId,question_text AS text,question_type AS type,mandatory FROM questions WHERE version_id=?",oldVersion);
+    List<Map<String,Object>> newQ=db.queryForList("SELECT id,external_id AS externalId,question_text AS text,question_type AS type,mandatory FROM questions WHERE version_id=?",newVersion);
+    Map<String,Map<String,Object>> newById=new LinkedHashMap<>();for(Map<String,Object>q:newQ)newById.put(Objects.toString(q.get("externalId"),"Q"+q.get("id")),q);
+    Map<String,Map<String,Object>> oldById=new LinkedHashMap<>();for(Map<String,Object>q:oldQ)oldById.put(Objects.toString(q.get("externalId"),"Q"+q.get("id")),q);
+    List<Map<String,Object>> result=new ArrayList<>();
+    for(Map<String,Object>n:newQ){String key=Objects.toString(n.get("externalId"),"Q"+n.get("id"));Map<String,Object>o=oldById.get(key);if(o==null){Map<String,Object>x=new LinkedHashMap<>();x.put("externalId",key);x.put("type","NEW");x.put("message","New question");result.add(x);continue;}List<String>changes=new ArrayList<>();if(!Objects.toString(o.get("text"),"").equals(Objects.toString(n.get("text"),"")))changes.add("Question text changed");if(!Objects.toString(o.get("type"),"").equals(Objects.toString(n.get("type"),"")))changes.add("Question type changed");if(!Objects.toString(o.get("mandatory"),"").equals(Objects.toString(n.get("mandatory"),"")))changes.add("Required setting changed");List<String>oldOptions=db.queryForList("SELECT label FROM question_options WHERE question_id=? ORDER BY sort_order",String.class,o.get("id"));List<String>newOptions=db.queryForList("SELECT label FROM question_options WHERE question_id=? ORDER BY sort_order",String.class,n.get("id"));if(!oldOptions.equals(newOptions))changes.add("Options changed");if(!changes.isEmpty()){Map<String,Object>x=new LinkedHashMap<>();x.put("externalId",key);x.put("type","UPDATED");x.put("message",String.join(" · ",changes));result.add(x);}}
+    for(Map<String,Object>o:oldQ){String key=Objects.toString(o.get("externalId"),"Q"+o.get("id"));if(!newById.containsKey(key)){Map<String,Object>x=new LinkedHashMap<>();x.put("externalId",key);x.put("type","REMOVED");x.put("message","Question removed");result.add(x);}}
+    return result;
+  }
+
+  private void preparePublicLatestDraft(long submissionId,long currentVersion,long uid){
+    List<Map<String,Object>>oldAnswers=db.queryForList("SELECT a.*,q.external_id AS externalId,q.question_type AS oldType,o.label AS selectedLabel FROM answers a JOIN questions q ON q.id=a.question_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=?",submissionId);
+    db.update("DELETE FROM answer_options WHERE answer_id IN (SELECT id FROM answers WHERE submission_id=? )",submissionId);db.update("DELETE FROM answers WHERE submission_id=?",submissionId);
+    for(Map<String,Object>a:oldAnswers){String key=Objects.toString(a.get("externalId"),"");List<Map<String,Object>>nq=db.queryForList("SELECT id,question_type AS type FROM questions WHERE version_id=? AND external_id=?",currentVersion,key);if(nq.isEmpty())continue;Map<String,Object>q=nq.get(0);String newType=Objects.toString(q.get("type"),"");if(!Objects.toString(a.get("oldType"),"").equals(newType))continue;long qid=((Number)q.get("id")).longValue();Object selected=null;if(!Set.of("MULTI","RANKING").contains(newType)&&a.get("selected_option_id")!=null){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,a.get("selectedLabel"));if(!ids.isEmpty())selected=ids.get(0);}long aid=Util.insert(db,"INSERT INTO answers(submission_id,question_id,value_text,value_number,value_date,selected_option_id,remarks,state) VALUES(?,?,?,?,?,?,?,?)",submissionId,qid,a.get("value_text"),a.get("value_number"),a.get("value_date"),selected,a.get("remarks"),a.get("state"));if(Set.of("MULTI","RANKING").contains(newType)&&a.get("id")!=null){List<Map<String,Object>>opts=db.queryForList("SELECT o.label,ao.rank_no FROM answer_options ao JOIN question_options o ON o.id=ao.option_id WHERE ao.answer_id=? ORDER BY ao.rank_no",((Number)a.get("id")).longValue());int rank=1;for(Map<String,Object>o:opts){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,o.get("label"));if(!ids.isEmpty())db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",aid,ids.get(0),newType.equals("RANKING")?rank++:null);}}}
+    db.update("UPDATE submissions SET version_id=?,status='DRAFT',submitted_at=NULL,row_version=row_version+1,last_saved_at=? WHERE id=?",currentVersion,Timestamp.from(Instant.now()),submissionId);db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'EDITED',?)",submissionId,uid);
   }
 }

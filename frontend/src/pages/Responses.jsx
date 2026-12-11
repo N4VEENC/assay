@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { api, msg } from '../api';
-import { AdminBar, DD, fmt, toast } from '../components.jsx';
+import { AdminBar, DD, fmt, FormBar, toast } from '../components.jsx';
 import TableScroll from '../components/TableScroll.jsx';
 
 export function Responses() {
@@ -18,8 +18,10 @@ export function Responses() {
   return (
     <>
       <AdminBar id={id} active="responses" />
+      <FormBar id={id} active="responses" title={d?.form?.title} version={d?.form?.versionNo}
+        actions={<><span className="eyebrow form-context-meta">Step 3 of 3</span><button className="link-btn" onClick={()=>fileName('wide')}>Export wide ↓</button><button className="link-btn" onClick={()=>fileName('long')}>Export long ↓</button></>} />
       <div className="page">
-        <div className="toolbar responses-toolbar"><div className="seg-tabs"><button className={tab==='respondents'?'is-active':''} onClick={()=>setTab('respondents')}>Respondents</button><button className={tab==='questions'?'is-active':''} onClick={()=>setTab('questions')}>By question</button><button className={tab==='scores'?'is-active':''} onClick={()=>setTab('scores')}>Scores</button></div><span className="spacer"/><button className="link-btn" onClick={()=>fileName('wide')}>Export wide ↓</button><button className="link-btn" onClick={()=>fileName('long')}>Export long ↓</button></div>
+        <div className="toolbar responses-toolbar"><div className="seg-tabs"><button className={tab==='respondents'?'is-active':''} onClick={()=>setTab('respondents')}>Respondents</button><button className={tab==='questions'?'is-active':''} onClick={()=>setTab('questions')}>By question</button><button className={tab==='scores'?'is-active':''} onClick={()=>setTab('scores')}>Scores</button></div></div>
         {tab==='respondents'&&d&&<div className="responses-filter"><span className="eyebrow">Respondent version</span><DD value={respondentVersion} items={[{value:'all',label:'All versions'},...d.versions.map(v=>({value:String(v.id),label:`v${v.versionNo} · ${v.status.toLowerCase()}`}))]} onChange={setRespondentVersion}/></div>}
         {tab!=='respondents'&&d&&<div className="responses-filter"><span className="eyebrow">Form version</span><DD value={versionId} items={d.versions.map(v=>({value:String(v.id),label:`v${v.versionNo} · ${v.status.toLowerCase()}`}))} onChange={v=>{setVersionId(v);setSection('all');setSummary(null);setScores(null);setExpanded(null);setAnswers({});}}/></div>}
         {tab==='respondents'&&<>
@@ -110,6 +112,7 @@ export function Person() {
   return (
     <>
       <AdminBar id={id} active="responses" />
+      <FormBar id={id} active="responses" title={`Response · ${s.name}`} version={s.versionNo} />
       <div className="page">
         <div className="toolbar"><Link className="link-btn" to={`/admin/forms/${id}/responses`}>← All responses</Link><button className="btn-solid" onClick={download}>Download CSV ↓</button></div>
         <h2 className="h1">{s.name}</h2>

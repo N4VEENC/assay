@@ -80,7 +80,7 @@ export function Respondents() {
       hidePassword(row.id);
       setRevision(current => current + 1);
       setDialog(null);
-      toast(dialog.delete ? 'Respondent permanently deleted' : disabled ? 'Respondent re-enabled' : 'Respondent disabled');
+      toast(dialog.delete ? 'User permanently deleted' : disabled ? 'User re-enabled' : 'User disabled');
     } catch (cause) {
       setChangeError(msg(cause));
     } finally {
@@ -169,21 +169,21 @@ export function Respondents() {
     <>
       <AdminBar active="respondents" />
       <main className="page admin-list-page">
-        <AdminListToolbar title="Respondents" otherView="Disabled" alternate={disabled} onViewChange={changeFilter}
+        <AdminListToolbar title="Users" otherView="Disabled" alternate={disabled} onViewChange={changeFilter}
           viewDisabled={generating} searchLabel="Search name or email" query={query} onSearch={setQuery}
-          action={<div className="row respondent-list-actions"><button className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords ↓'}</button><Link className="btn-solid" to="/admin/respondents/new">+ Add respondent</Link></div>}>
+          action={<div className="row respondent-list-actions"><button className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords ↓'}</button><Link className="btn-solid" to="/admin/respondents/new">+ Add user</Link></div>}>
           {!disabled && <AdminListFilter type="status" label="Status" defaultValue="All statuses" value={status} items={accountStatuses} onChange={setStatus} />}
           <AdminListFilter type="sort" label="Sort" defaultValue="name" value={sort} items={respondentSorts} onChange={setSort} />
         </AdminListToolbar>
         {importedRespondents && <div className="respondent-import-summary" role="status">
-          <span>{importedRespondents.length} {importedRespondents.length === 1 ? 'respondent' : 'respondents'} imported. Temporary passwords are masked below.</span>
-          <button className="link-btn" onClick={() => navigate('/admin/respondents', { replace: true, state: null })}>Show all respondents</button>
+          <span>{importedRespondents.length} {importedRespondents.length === 1 ? 'user' : 'users'} imported. Temporary passwords are masked below.</span>
+          <button className="link-btn" onClick={() => navigate('/admin/respondents', { replace: true, state: null })}>Show all users</button>
         </div>}
         {error && <p className="error-text respondents-error">{error}</p>}
         {visibleRows === undefined ? <p className="muted">Loading</p> : visibleRows.length === 0 ? (
-          <p className="respondents-empty muted">{filtering ? 'No respondents match these filters.' : disabled ? 'No disabled respondents.' : 'No active respondents.'}</p>
+          <p className="respondents-empty muted">{filtering ? 'No users match these filters.' : disabled ? 'No disabled users.' : 'No active users.'}</p>
         ) : (
-          <TableScroll label="Respondents table" pinFirst>
+          <TableScroll label="Users table" pinFirst>
               <table className="table respondents-table">
                 <thead><tr><th>Name</th><th>Email</th><th>Account status</th><th>Last sign-in</th><th>Temporary password</th><th>Actions</th></tr></thead>
                 <tbody>{visibleRows.map((row) => {
@@ -230,7 +230,7 @@ export function Respondents() {
           </TableScroll>
         )}
       </main>
-      {dialog && <RecordDialog title={dialog.view ? 'Respondent account' : dialog.delete ? 'Delete respondent permanently?' : disabled ? 'Re-enable account?' : 'Disable account?'}
+      {dialog && <RecordDialog title={dialog.view ? 'User account' : dialog.delete ? 'Delete user permanently?' : disabled ? 'Re-enable account?' : 'Disable account?'}
         confirmLabel={dialog.view ? undefined : dialog.delete ? 'Delete permanently' : disabled ? 'Re-enable account' : 'Disable account'} danger={dialog.delete || !disabled}
         pending={changing} error={changeError} onConfirm={changeStatus} onClose={() => setDialog(null)}>
         <p className="admin-record-dialog-subject"><strong>{dialog.row.name}</strong><br />{dialog.row.email}</p>
@@ -241,10 +241,10 @@ export function Respondents() {
           {dialog.row.activatedAt && <><dt className="eyebrow">Activated</dt><dd>{fmt(dialog.row.activatedAt)}</dd></>}
           {dialog.row.temporaryPasswordExpiresAt && <><dt className="eyebrow">Temporary password expires</dt><dd>{fmt(dialog.row.temporaryPasswordExpiresAt)}</dd></>}
         </dl> : <p className="muted">{dialog.delete
-          ? 'This permanently removes the respondent account, assignments, refresh sessions, submissions, answers, and response history. This cannot be undone.'
+          ? 'This permanently removes the user account, assignments, refresh sessions, submissions, answers, and response history. This cannot be undone.'
           : disabled
-            ? 'The respondent can sign in and access available assessments again.'
-            : 'The respondent loses access. Their assignments and past submissions are kept.'}</p>}
+            ? 'The user can sign in and access available assessments again.'
+            : 'The user loses access. Their assignments and past submissions are kept.'}</p>}
       </RecordDialog>}
     </>
   );

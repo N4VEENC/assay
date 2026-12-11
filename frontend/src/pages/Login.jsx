@@ -42,10 +42,10 @@ export default function Login({ role }) {
       <div>
         <div className="brand">assay<i>.</i></div>
         <h1>{isAdmin ? <>Build and review<br />assessments.</> : <>Answer your<br />assessments.</>}</h1>
-        <span className="eyebrow">{isAdmin ? 'Assay admin' : 'Assay respondent'}</span>
+        <span className="eyebrow">{isAdmin ? 'Assay admin' : 'Assay user'}</span>
       </div>
       <div>
-        <span className="eyebrow">{isAdmin ? 'Admin sign in' : 'Respondent sign in'}</span>
+        <span className="eyebrow">{isAdmin ? 'Admin sign in' : 'User sign in'}</span>
         <form className="auth-box" onSubmit={submit}>
           <h2 className="h2">Welcome back</h2>
           <label className="field-label">Email</label>
@@ -55,7 +55,7 @@ export default function Login({ role }) {
           <div className="error-text login-error">{error}</div>
           <button className="btn-solid login-submit">Sign in →</button>
           <p className="login-footer">{isAdmin
-            ? <Link className="link-btn" to="/respondent/login">Respondent sign in</Link>
+            ? <Link className="link-btn" to="/respondent/login">User sign in</Link>
             : <span className="muted">Your account must be created by an admin.</span>}
           </p>
         </form>

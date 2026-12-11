@@ -59,3 +59,6 @@ The app uses an 80% layout scale at default browser zoom. Responsive breakpoints
 
 ## Change protocol (when adding or removing features)
 1. Reuse existing components. 2. If something new is needed, extend `design-system.css` first, matching the rules above, and add it to the inventory here. 3. Never introduce new colors, fonts, shadows, radii or a UI library. 4. Compare the result with `reference/assay-ui-reference.html` before finishing.
+
+- **Form navigation:** Global header contains Forms and Users only. After opening a form, a ruled form-context subheader shows the form title, version/status, and Builder, Respondents, Responses tabs. Builder → Respondents → Publish is the primary workflow. Draft forms offer Continue to respondents; published forms keep Publish in the subheader.
+- **Respondent access:** The Respondents workspace first asks for Anyone with the link or Specific respondents. The unrestricted option is a valid publish state and hides respondent lists. The invited state shows available and selected ruled lists. Save respondents remains secondary; Save & publish opens the Publish drawer.

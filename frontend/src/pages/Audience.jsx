@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
-import { AdminBar, toast } from '../components.jsx';
+import { AdminBar, FormBar, toast } from '../components.jsx';
 
 const emailKey = (person) => person.email.trim().toLowerCase();
 const sameEmails = (left, right) => left.length === right.length
@@ -15,11 +15,14 @@ export default function Audience() {
   const [respondents, setRespondents] = useState([]);
   const [selected, setSelected] = useState([]);
   const [saved, setSaved] = useState([]);
+  const [savedMode, setSavedMode] = useState('public');
   const [availableQuery, setAvailableQuery] = useState('');
   const [selectedQuery, setSelectedQuery] = useState('');
+  const [audienceMode, setAudienceMode] = useState('public');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const navigate = useNavigate();
 
   const load = async () => {
     setLoading(true);
@@ -37,10 +40,13 @@ export default function Audience() {
           ? { ...account, registered: true }
           : { id: `legacy-${assignment.email}`, name: assignment.email, email: assignment.email, registered: false };
       });
-      setForm(builder.data.form);
+      setForm({ ...builder.data.form, versionNo: builder.data.version?.versionNo });
       setRespondents(people);
       setSelected(assigned);
       setSaved(assigned);
+      const mode = assigned.length > 0 ? 'invited' : 'public';
+      setAudienceMode(mode);
+      setSavedMode(mode);
     } catch (cause) {
       setError(msg(cause));
     } finally {
@@ -56,12 +62,12 @@ export default function Audience() {
     .sort((a, b) => a.name.localeCompare(b.name)), [respondents, selected, availableQuery]);
   const visibleSelected = selected.filter((person) => matches(person, selectedQuery));
   const hasUnresolved = selected.some((person) => person.registered === false);
-  const dirty = !sameEmails(selected, saved);
+  const dirty = audienceMode !== savedMode || !sameEmails(selected, saved);
   const readOnly = form?.displayStatus === 'ARCHIVED';
   const confirmNavigation = (event) => {
     const modifiedClick = event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
     const samePath = event.currentTarget.pathname === window.location.pathname;
-    if (dirty && !modifiedClick && !samePath && !window.confirm('Discard unsaved audience changes?')) event.preventDefault();
+    if (dirty && !modifiedClick && !samePath && !window.confirm('Discard unsaved respondent changes?')) event.preventDefault();
   };
 
   useEffect(() => {
@@ -76,8 +82,25 @@ export default function Audience() {
     try {
       await api.put(`/forms/${id}/assignments`, { emails: selected.map((person) => person.email) });
       setSaved(selected);
+      setSavedMode(audienceMode);
       setError('');
-      toast('Audience saved');
+      toast('Respondents saved');
+    } catch (cause) {
+      setError(msg(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAndPublish = async () => {
+    if (readOnly || hasUnresolved) return;
+    setSaving(true);
+    try {
+      if (dirty) await api.put(`/forms/${id}/assignments`, { emails: selected.map((person) => person.email) });
+      setSaved(selected);
+      setSavedMode(audienceMode);
+      setError('');
+      navigate(`/admin/forms/${id}/builder`, { state: { openPublish: true } });
     } catch (cause) {
       setError(msg(cause));
     } finally {
@@ -87,26 +110,30 @@ export default function Audience() {
 
   const add = (person) => setSelected((current) => [person, ...current]);
   const remove = (person) => setSelected((current) => current.filter((item) => emailKey(item) !== emailKey(person)));
+  const choosePublic = () => { setAudienceMode('public'); setSelected([]); };
+  const chooseInvited = () => setAudienceMode('invited');
 
   return <>
-    <AdminBar id={id} active="audience" onNavigate={confirmNavigation} />
+    <AdminBar active="audience" onNavigate={confirmNavigation} />
+    <FormBar id={id} active="audience" title={form?.title} version={form?.versionNo} status={form?.displayStatus} onNavigate={confirmNavigation}
+      actions={<><span className="eyebrow form-context-meta">Step 2 of 3</span><span className="eyebrow form-context-meta">{audienceMode === 'public' ? 'Anyone with link' : `${selected.length} selected`}{dirty ? ' · Unsaved' : ''}</span>{dirty && <button className="link-btn" disabled={saving || loading || readOnly || hasUnresolved} onClick={save}>{saving ? 'Saving…' : 'Save respondents'}</button>}<button className="btn-solid" disabled={saving || loading || readOnly || hasUnresolved} onClick={saveAndPublish}>{saving ? 'Saving…' : 'Save & publish'}</button></>} />
     <main className="page audience-page">
-      <div className="toolbar audience-toolbar">
-        <div><span className="eyebrow">Audience · {selected.length} selected{dirty ? ' · Unsaved changes' : ''}</span><h1 className="h2">{form?.title || 'Form audience'}</h1></div>
-        <div className="row">
-          <Link className="link-btn" to={`/admin/forms/${id}/builder`} onClick={confirmNavigation}>Back to builder</Link>
-          <button className="btn-solid" disabled={!dirty || saving || loading || readOnly || hasUnresolved} onClick={save}>
-            {saving ? 'Saving…' : 'Save audience'}
-          </button>
+      <div className="audience-access">
+        <div>
+          <span className="field-label audience-access__label">Who can open this form</span>
+          <div className="audience-mode" role="radiogroup" aria-label="Respondent access">
+            <button type="button" role="radio" aria-checked={audienceMode === 'public'} className={'audience-mode__option' + (audienceMode === 'public' ? ' is-active' : '')} onClick={choosePublic} disabled={readOnly}>Anyone with the link</button>
+            <button type="button" role="radio" aria-checked={audienceMode === 'invited'} className={'audience-mode__option' + (audienceMode === 'invited' ? ' is-active' : '')} onClick={chooseInvited} disabled={readOnly}>Specific respondents</button>
+          </div>
         </div>
+        <p className="audience-access__summary" role="status">
+          {audienceMode === 'public' ? 'Anyone in the system can open this form with the link.' : selected.length === 0 ? 'No respondents selected yet.' : `${selected.length} ${selected.length === 1 ? 'respondent' : 'respondents'} will be invited.`}
+        </p>
       </div>
-      <p className="muted audience-intro">{selected.length === 0
-        ? 'No respondents selected. Anyone with the link can respond.'
-        : 'Only selected respondents can open this assessment.'}</p>
       {readOnly && <p className="muted audience-notice">Archived forms cannot be changed.</p>}
       {hasUnresolved && <p className="error-text audience-notice">Remove accounts that are no longer active before saving.</p>}
       {error && <p className="error-text audience-notice" role="alert">{error}</p>}
-      {loading ? <p className="muted audience-state">Loading respondents…</p> : error ? <button className="link-btn" onClick={load}>Try again</button> : <div className="audience-columns">
+      {loading ? <p className="muted audience-state">Loading respondents…</p> : error ? <button className="link-btn" onClick={load}>Try again</button> : audienceMode === 'public' ? <div className="audience-public-state"><span className="eyebrow">Unrestricted access</span><p>Any active user in the system can open this form with the link.</p><button type="button" className="link-btn" onClick={chooseInvited} disabled={readOnly}>Add specific respondents instead</button></div> : <div className="audience-columns">
         <section className="audience-pane" aria-labelledby="available-respondents-title">
           <header className="audience-pane__head">
             <h2 id="available-respondents-title" className="h3">Available respondents</h2>

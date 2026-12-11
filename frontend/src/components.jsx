@@ -84,13 +84,30 @@ export function AdminBar({ id, active, onNavigate }) {
     <div className="topbar">
       <div className="brand">assay<i>.</i></div>
       <Link className={'topbar__tab' + (active === 'forms' ? ' is-active' : '')} to="/admin/forms" onClick={navigate}>Forms</Link>
-      <Link className={'topbar__tab' + (active === 'respondents' ? ' is-active' : '')} to="/admin/respondents" onClick={navigate}>Respondents</Link>
-      {id && <Link className={'topbar__tab' + (active === 'builder' ? ' is-active' : '')} to={`/admin/forms/${id}/builder`} onClick={navigate}>Builder</Link>}
-      {id && <Link className={'topbar__tab' + (active === 'audience' ? ' is-active' : '')} to={`/admin/forms/${id}/audience`} onClick={navigate}>Audience</Link>}
-      {id && <Link className={'topbar__tab' + (active === 'responses' ? ' is-active' : '')} to={`/admin/forms/${id}/responses`} onClick={navigate}>Responses</Link>}
+      <Link className={'topbar__tab' + (active === 'respondents' ? ' is-active' : '')} to="/admin/respondents" onClick={navigate}>Users</Link>
       <span className="spacer" />
       <span className="eyebrow">{user?.name} · Admin</span>
       <button className="link-btn" onClick={logout}>Sign out</button>
+    </div>
+  );
+}
+
+export function FormBar({ id, active, title, version, status, onNavigate, onTitleChange, onTitleBlur, actions }) {
+  const navigate = (event) => onNavigate?.(event);
+  return (
+    <div className="form-context-bar">
+      <div className="form-context-title">
+        <span className="eyebrow">{version ? `v${version}` : 'Form'}{status ? ` · ${status.toLowerCase()}` : ''}</span>
+        {onTitleChange
+          ? <input className="form-context-title-input" aria-label="Form title" value={title || ''} onChange={(event) => onTitleChange(event.target.value)} onBlur={onTitleBlur} />
+          : <b title={title}>{title || 'Form'}</b>}
+      </div>
+      <nav className="form-context-tabs" aria-label="Form sections">
+        <Link className={active === 'builder' ? 'is-active' : ''} to={`/admin/forms/${id}/builder`} onClick={navigate}>Builder</Link>
+        <Link className={active === 'audience' ? 'is-active' : ''} to={`/admin/forms/${id}/audience`} onClick={navigate}>Respondents</Link>
+        <Link className={active === 'responses' ? 'is-active' : ''} to={`/admin/forms/${id}/responses`} onClick={navigate}>Responses</Link>
+      </nav>
+      {actions && <div className="form-context-actions">{actions}</div>}
     </div>
   );
 }

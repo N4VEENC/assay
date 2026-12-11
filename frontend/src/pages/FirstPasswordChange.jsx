@@ -31,7 +31,7 @@ export default function FirstPasswordChange() {
       <div>
         <div className="brand">assay<i>.</i></div>
         <h1>Set your<br />password.</h1>
-        <span className="eyebrow">Respondent account</span>
+        <span className="eyebrow">User account</span>
       </div>
       <div>
         <span className="eyebrow">First sign in</span>

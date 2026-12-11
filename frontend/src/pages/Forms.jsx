@@ -10,7 +10,7 @@ const DOT = { OPEN: 'ok', PUBLISHED: 'info', DRAFT: '', SAVED: 'warn', EXPIRED: 
 const STATUS = { OPEN: 'Published', PUBLISHED: 'Scheduled', DRAFT: 'Draft', SAVED: 'Draft', EXPIRED: 'Expired', CLOSED: 'Closed', ARCHIVED: 'Archived' };
 const statusOptions = ['All statuses', 'Draft', 'Scheduled', 'Published', 'Expired', 'Closed'].map(label => ({ value: label, label }));
 const audienceOptions = [
-  { value: 'all', label: 'All audiences' }, { value: 'assigned', label: 'Assigned only' }, { value: 'public', label: 'Anyone with link' },
+  { value: 'all', label: 'All respondents' }, { value: 'assigned', label: 'Assigned only' }, { value: 'public', label: 'Anyone with link' },
 ];
 const recent = value => Date.parse(value) || 0;
 const expiry = value => Date.parse(value) || Infinity;
@@ -116,7 +116,7 @@ export default function Forms() {
           searchLabel="Search forms" query={query} onSearch={setQuery}
           action={<button className="btn-solid" onClick={() => setDrawer(true)}>+ New form</button>}>
           {!archived && <AdminListFilter type="status" label="Status" defaultValue="All statuses" value={status} items={statusOptions} onChange={setStatus} />}
-          <AdminListFilter type="audience" label="Audience" defaultValue="all" value={audience} items={audienceOptions} onChange={setAudience} />
+          <AdminListFilter type="audience" label="Respondents" defaultValue="all" value={audience} items={audienceOptions} onChange={setAudience} />
           <AdminListFilter type="sort" label="Sort" defaultValue="created" value={sort} items={formSorts} onChange={setSort} />
         </AdminListToolbar>
         {loadError && <p className="error-text" role="status">Could not refresh forms. {loadError}</p>}

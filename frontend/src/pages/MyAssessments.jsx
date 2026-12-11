@@ -53,6 +53,17 @@ export default function MyAssessments() {
   useEffect(() => { load(); }, []);
 
   const open = async (row) => {
+    if (row.submissionId && row.submissionStatus === 'SUBMITTED' && row.formUpdated) {
+      try {
+        const { data } = await api.post(`/respondent/assessments/${row.formId}/start`);
+        nav(`/fill/${data.submissionId}`);
+        return;
+      } catch (e) {
+        setError(msg(e));
+        await load();
+        return;
+      }
+    }
     if (row.submissionId) {
       nav(`/fill/${row.submissionId}`);
       return;

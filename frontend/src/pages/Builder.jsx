@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
-import { AdminBar, DD, getLayoutScale, Switch, toast } from '../components.jsx';
+import { AdminBar, DD, FormBar, getLayoutScale, Switch, toast } from '../components.jsx';
 import TableScroll from '../components/TableScroll.jsx';
 
 const types = [
@@ -43,15 +43,19 @@ const joinDateTime12 = (dateValue, hourValue, minuteValue, period) => {
 
 export default function Builder() {
   const { id } = useParams();
-  const [d,setD] = useState(null), [section,setSection] = useState(null), [question,setQuestion] = useState(null), [sideWidth,setSideWidth] = useState(310);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [d,setD] = useState(null), [section,setSection] = useState(null), [question,setQuestion] = useState(null), [sideWidth,setSideWidth] = useState(400);
   const [drawer,setDrawer]=useState(false),[exp,setExp]=useState(''),[link,setLink]=useState(''),[drag,setDrag]=useState(null);
   const [openDate,setOpenDate]=useState(''),[openTime,setOpenTime]=useState('09:00'),[openPeriod,setOpenPeriod] = useState('AM');
   const [expDate,setExpDate]=useState(''),[expTime,setExpTime]=useState('09:00'),[expPeriod,setExpPeriod] = useState('AM');
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [assignmentCount, setAssignmentCount] = useState(0);
   const savedTitle = useRef('');
-  const load=async()=>{try{const r=await api.get(`/forms/${id}/builder`);savedTitle.current=r.data.form.title;const opensAt=r.data.version?.opensAt||r.data.form?.opensAt||'';const expiresAt=r.data.version?.expiresAt||r.data.form?.expiresAt||'';const opening=splitDateTime12(opensAt),expiry=splitDateTime12(expiresAt);setOpenDate(opening.date);setOpenTime(opening.time);setOpenPeriod(opening.period);setExpDate(expiry.date);setExpTime(expiry.time);setExpPeriod(expiry.period);setD({...r.data,opensAt:opensAt?new Date(opensAt).toISOString():''});setExp(expiresAt?new Date(expiresAt).toISOString():'');setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
+  const load=async()=>{try{const [r,assignments]=await Promise.all([api.get(`/forms/${id}/builder`),api.get(`/forms/${id}/assignments`)]);savedTitle.current=r.data.form.title;setAssignmentCount(assignments.data.length);const opensAt=r.data.version?.opensAt||r.data.form?.opensAt||'';const expiresAt=r.data.version?.expiresAt||r.data.form?.expiresAt||'';const opening=splitDateTime12(opensAt),expiry=splitDateTime12(expiresAt);setOpenDate(opening.date);setOpenTime(opening.time);setOpenPeriod(opening.period);setExpDate(expiry.date);setExpTime(expiry.time);setExpPeriod(expiry.period);setD({...r.data,opensAt:opensAt?new Date(opensAt).toISOString():''});setExp(expiresAt?new Date(expiresAt).toISOString():'');setLink(r.data.form.link||'');setSection((s)=>r.data.sections.some(x=>x.id===s)?s:r.data.sections[0]?.id??null);}catch(e){toast(msg(e));}};
   useEffect(()=>{load();},[id]);
+  useEffect(()=>{if(location.state?.openPublish)setDrawer(true);},[location.state]);
   const selected=d?.sections.find(s=>s.id===section);
   const mutate = async (request, successMessage) => {
     try {
@@ -113,7 +117,7 @@ export default function Builder() {
   const addSection=()=>mutate(async()=>{const r=await api.post(`/forms/${id}/sections`,{name:'New section',code:''});setSection(r.data.id);});
   const addDim=()=>selected&&mutate(()=>api.post(`/sections/${selected.id}/dimensions`,{name:'New dimension'}));
   const addQuestion=()=>selected&&mutate(async()=>{const r=await api.post(`/sections/${selected.id}/questions`,{dimensionId:selected.dimensions[0]?.id??null,text:'New question',type:'SHORT',helpText:'',mandatory:false,validation:null,config:null,options:[]});setQuestion(r.data.id);});
-  const beginResize=(e)=>{e.preventDefault();const start=e.clientX,width=sideWidth,scale=getLayoutScale();document.body.classList.add('is-resizing');const move=(event)=>setSideWidth(Math.min(520,Math.max(230,width+(event.clientX-start)/scale)));const end=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.body.classList.remove('is-resizing');};document.addEventListener('pointermove',move);document.addEventListener('pointerup',end,{once:true});};
+  const beginResize=(e)=>{e.preventDefault();const start=e.clientX,width=sideWidth,scale=getLayoutScale();document.body.classList.add('is-resizing');const move=(event)=>setSideWidth(Math.min(520,Math.max(240,width+(event.clientX-start)/scale)));const end=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.body.classList.remove('is-resizing');};document.addEventListener('pointermove',move);document.addEventListener('pointerup',end,{once:true});};
   const saveDraft = async () => {
     setSavingDraft(true);
     try {
@@ -136,10 +140,9 @@ export default function Builder() {
   if(!d)return <><AdminBar id={id} active="builder"/><div className="page muted">Loading</div></>;
   if (d.form.displayStatus === 'ARCHIVED') return <>
     <AdminBar id={id} active="builder" />
+    <FormBar id={id} active="builder" title={d.form.title} version={d.version.versionNo} status={d.form.displayStatus} />
     <main className="page">
-      <div className="toolbar"><div><span className="eyebrow">Archived · v{d.version.versionNo}</span><h1 className="h2">{d.form.title}</h1></div>
-        <Link className="link-btn" to={`/admin/forms/${id}/responses`}>View responses</Link>
-      </div>
+      <div className="toolbar"><span className="spacer"/><Link className="link-btn" to={`/admin/forms/${id}/responses`}>View responses</Link></div>
       {d.form.description && <p className="muted">{d.form.description}</p>}
       {d.sections.length === 0 && <p className="muted">No sections.</p>}
       {d.sections.map(section => <section key={section.id}>
@@ -160,7 +163,9 @@ export default function Builder() {
   </>;
   return <>
     <AdminBar id={id} active="builder"/>
-    <div className="toolbar builder-toolbar"><input className="builder-title" value={d.form.title} onChange={e=>setD({...d,form:{...d.form,title:e.target.value}})} onBlur={saveTitle}/><span className="eyebrow">v{d.version.versionNo} · draft · {d.form.displayStatus}</span><span className="spacer"/><button className="link-btn" disabled={savingDraft} onClick={saveDraft}>{savingDraft ? 'Saving?' : 'Save draft'}</button><button className="btn-solid" onClick={()=>setDrawer(true)}>Publish</button></div>
+    <FormBar id={id} active="builder" title={d.form.title} version={d.version.versionNo} status={d.form.displayStatus}
+      onTitleChange={(title)=>setD({...d,form:{...d.form,title}})} onTitleBlur={saveTitle}
+      actions={<><span className="eyebrow form-context-meta">Step 1 of 3</span><button className="link-btn" disabled={savingDraft} onClick={saveDraft}>{savingDraft ? 'Saving…' : 'Save draft'}</button>{['DRAFT','SAVED'].includes(d.form.storedStatus) ? <button className="btn-solid" onClick={()=>navigate(`/admin/forms/${id}/audience`)}>Continue to respondents →</button> : <button className="btn-solid" onClick={()=>setDrawer(true)}>Publish</button>}</>} />
     <div className="builder" style={{'--builder-side-width':`${sideWidth}px`}}>
       <aside className="builder__side"><div className="side-head"><span className="eyebrow">Sections</span></div><div data-flip-group="SECTIONS-all">
         {d.sections.map((s,i)=><div key={s.id} data-flip-item={s.id} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(drag?.type==='SECTIONS')reorder('SECTIONS',null,d.sections,drag.index,i);setDrag(null);}} className={'side-item'+(s.id===section?' is-active':'')}>
@@ -169,7 +174,7 @@ export default function Builder() {
         </div>
         <button className="link-btn add-section" onClick={addSection}>+ Add section</button>
       </aside>
-      <div className="builder-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={sideWidth} tabIndex={0} onPointerDown={beginResize} onDoubleClick={()=>setSideWidth(310)} onKeyDown={e=>{if(e.key==='ArrowLeft')setSideWidth(x=>Math.max(230,x-20));if(e.key==='ArrowRight')setSideWidth(x=>Math.min(520,x+20));if(e.key==='Home')setSideWidth(310);}}><span/></div>
+      <div className="builder-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={sideWidth} tabIndex={0} onPointerDown={beginResize} onDoubleClick={()=>setSideWidth(400)} onKeyDown={e=>{if(e.key==='ArrowLeft')setSideWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setSideWidth(x=>Math.min(520,x+20));if(e.key==='Home')setSideWidth(400);}}><span/></div>
       <main className="builder__main">{!selected?<p className="muted">Add a section to start.</p>:<>
         <div className="builder-section-head"><div><span className="eyebrow">Section</span><input className="builder-section-name" defaultValue={selected.name} onBlur={e=>e.target.value!==selected.name&&mutate(()=>api.put(`/sections/${selected.id}`,{name:e.target.value,code:selected.code}), 'Section name saved')}/></div><button className="link-btn link-btn--danger" onClick={()=>confirm('Delete this section and its questions?')&&mutate(()=>api.delete(`/sections/${selected.id}`))}>Delete section</button></div>
         <div className="dimension-toolbar"><span className="eyebrow">Questions by dimension</span><button className="link-btn" onClick={addDim}>+ Add dimension</button></div>
@@ -207,9 +212,9 @@ export default function Builder() {
           <DD value={expPeriod} items={periodItems} onChange={period=>{setExpPeriod(period);setExp(joinDateTime12(expDate,expTime.split(':')[0],expTime.split(':')[1],period)||'')}}/>
         </div></div></div>
       </div>
-      <section className="drawer-audience-link"><p className="muted">Manage respondents in <Link className="link-btn" to={`/admin/forms/${id}/audience`}>Audience</Link>.</p></section>
+      <section className="drawer-audience-link"><span className="field-label">Audience</span><p>{assignmentCount === 0 ? 'Anyone with the link' : `${assignmentCount} specific ${assignmentCount === 1 ? 'respondent' : 'respondents'}`}</p><Link className="link-btn" to={`/admin/forms/${id}/audience`}>Change respondents</Link></section>
       {link&&<section className="drawer-link-section"><label className="field-label" htmlFor="published-form-link">Link</label><div className="drawer-link-row"><input id="published-form-link" className="drawer-link-input" readOnly value={link}/><button className="link-btn" onClick={copy}>Copy</button></div>{d.form.displayStatus==='CLOSED'&&<p className="drawer-closed-status" role="status"><span className="status-dot status-dot--bad" aria-hidden="true"/>Form unpublished. This link is closed.</p>}</section>}
-      <div className="drawer-actions"><button className="btn-solid" onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish'}</button>{link&&<div className="row drawer-secondary-actions">{d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);}, 'New link generated')}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a></div>}</div>
+      <div className="drawer-actions"><button className="btn-solid" onClick={publish}>{d.form.displayStatus==='CLOSED'?'Publish to reopen':link?'Publish again':'Publish form'}</button><div className="row drawer-secondary-actions"><Link className="link-btn" to={`/admin/forms/${id}/audience`}>Back to respondents</Link>{link&&d.form.displayStatus!=='CLOSED'&&<><button className="link-btn" onClick={()=>mutate(async()=>{const r=await api.post(`/forms/${id}/link/regenerate`);setLink(r.data.link);}, 'New link generated')}>Regenerate</button><button className="link-btn link-btn--danger" onClick={unpublish}>Unpublish</button></>}{link&&<a className="link-btn" href={link} target="_blank" rel="noreferrer">Open link</a>}</div></div>
     </div></div>}
   </>;
 }

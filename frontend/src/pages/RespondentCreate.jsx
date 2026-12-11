@@ -97,12 +97,12 @@ export default function RespondentCreate() {
       <main className="page respondent-create-page">
         <div className="toolbar respondent-create-toolbar">
           <div>
-            <span className="eyebrow">Respondents</span>
-            <h1 className="h2">Add respondent</h1>
+            <span className="eyebrow">Users</span>
+            <h1 className="h2">Add user</h1>
           </div>
           <div className="row respondent-create-toolbar-actions">
             <button type="button" className="link-btn" disabled={exporting} onClick={exportPendingPasswords}>{exporting ? 'Preparing CSV…' : 'Export pending passwords ↓'}</button>
-            <Link className="link-btn" to="/admin/respondents">Back to respondents</Link>
+            <Link className="link-btn" to="/admin/respondents">Back to users</Link>
           </div>
         </div>
 
@@ -127,7 +127,7 @@ export default function RespondentCreate() {
                 </div>
                 <div className="row respondent-create-success__actions">
                   <button className="btn-solid" onClick={copy}>Copy password</button>
-                  <Link className="link-btn" to="/admin/respondents">Respondent list</Link>
+                  <Link className="link-btn" to="/admin/respondents">User list</Link>
                   <button className="link-btn" onClick={() => setCredential(null)}>Add another</button>
                 </div>
               </section>
@@ -184,7 +184,7 @@ export default function RespondentCreate() {
                 <p className="muted respondent-import-results__note">Nothing was created. Fix these rows and try again.</p>
               </section>}
               <div className="row respondent-create-actions">
-                <button className="btn-solid" disabled={importing || !file}>{importing ? 'Importing…' : 'Import respondents'}</button>
+                <button className="btn-solid" disabled={importing || !file}>{importing ? 'Importing…' : 'Import users'}</button>
               </div>
             </form>
           </section>

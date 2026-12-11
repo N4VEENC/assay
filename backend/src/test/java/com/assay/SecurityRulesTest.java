@@ -240,8 +240,8 @@ class SecurityRulesTest {
       .thenReturn(List.of(new HashMap<String,Object>() {{ put("id",10L); put("title","Public form"); put("description",""); put("status","PUBLISHED"); put("vid",4L); put("opens_at",null); put("expires_at",null); }}));
     when(db.queryForObject("SELECT COUNT(*) FROM form_assignments WHERE form_id=?", Integer.class, 10L))
       .thenReturn(0);
-    when(db.queryForList("SELECT id,status FROM submissions WHERE form_id=? AND user_id=?", 10L, 2L))
-      .thenReturn(List.of(Map.of("id", 99L, "status", "DRAFT")));
+    when(db.queryForList("SELECT id,status,version_id AS versionId FROM submissions WHERE form_id=? AND user_id=?", 10L, 2L))
+        .thenReturn(List.of(Map.of("id",99L,"status","DRAFT","versionId",4L)));
 
     mvc.perform(post("/api/fill/public-link/start")
         .with(jwt().jwt(j -> j.subject("2").claim("role", "RESPONDENT").claim("email", "person@example.com"))

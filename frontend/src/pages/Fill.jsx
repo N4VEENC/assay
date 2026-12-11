@@ -30,7 +30,13 @@ export default function Fill() {
       if (data.status === 'SUBMITTED') setMode((x) => (x === 'ask' ? 'done' : x));
     } catch (e) { toast(msg(e)); }
   };
-  useEffect(() => { load(); }, [id]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 30000);
+    const refresh = () => { if (!document.hidden) load(); };
+    window.addEventListener('focus', refresh);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [id]);
 
   const flush = async () => {
     if (busy.current) { timer.current = setTimeout(flush, 400); return; }
@@ -42,7 +48,9 @@ export default function Fill() {
       rv.current = r.data.rowVersion; setSaved(Object.keys(dirty.current).length ? 'Saving' : 'Draft saved');
     } catch (e) {
       setSaved('Save failed');
-      if (e.response?.status === 409) { toast('Updated elsewhere. Reloaded.'); await load(); } else { toast(msg(e)); await load(); }
+      if (e.response?.status === 409) { toast(msg(e)); await load(); return; }
+      const m = e.response?.data?.missing;
+      if (m?.length) { setCur(Math.max(0, Q.findIndex((x) => x.id === m[0].questionId))); setMode('ask'); setErr('Required answers are missing.'); } else { toast(msg(e)); await load(); }
     }
     busy.current = false;
   };
@@ -203,15 +211,27 @@ export default function Fill() {
   const submit = async () => {
     try { await flush(); await api.post(`/submissions/${id}/submit`); setMode('done'); }
     catch (e) {
+      if (e.response?.status === 409) { toast(msg(e)); await load(); return; }
       const m = e.response?.data?.missing;
       if (m?.length) { setCur(Math.max(0, Q.findIndex((x) => x.id === m[0].questionId))); setMode('ask'); setErr('Required answers are missing.'); } else toast(msg(e));
     }
   };
 
+  const updateNotice = d.formUpdated ? (
+    <div className="form-update-notice" role="status">
+      <div>
+        <b>This form was updated</b>
+        <p className="muted">Reload to use the latest published version. Answers already saved remain available.</p>
+      </div>
+      <button className="link-btn" onClick={load}>Reload form →</button>
+      {d.changes?.length > 0 && <div className="form-update-changes"><span className="field-label">Changes</span>{d.changes.map((change,index)=><div className="form-update-change" key={`${change.externalId}-${index}`}><span className="mono">{change.externalId}</span><b>{change.type}</b><span className="muted">{change.message}</span></div>)}</div>}
+    </div>
+  ) : null;
+
   if (mode === 'review') {
     const miss = Q.filter((q) => q.mandatory && !has(ans[q.id])).length;
     return (
-      <>{top}<div className="page respondent-page">{progress}
+      <>{top}<div className="page respondent-page">{updateNotice}{progress}
         <div className="resp-layout resp-layout--review" style={{'--resp-index-width':`${indexWidth}px`}}><div className="resp-section-pane">{index}</div>
           <div className="resp-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={indexWidth} tabIndex={0} onPointerDown={beginIndexResize} onDoubleClick={()=>setIndexWidth(DEFAULT_INDEX_WIDTH)} onKeyDown={e=>{if(e.key==='ArrowLeft')setIndexWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setIndexWidth(x=>Math.min(520,x+20));if(e.key==='Home')setIndexWidth(DEFAULT_INDEX_WIDTH);}}><span/></div>
           <div className="resp-question-pane resp-question-pane--review">

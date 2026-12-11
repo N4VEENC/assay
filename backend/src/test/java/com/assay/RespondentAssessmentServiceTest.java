@@ -77,8 +77,8 @@ class RespondentAssessmentServiceTest {
     when(db.queryForList(contains("WHERE f.id=? AND fa.email=?"), eq(10L), eq("person@example.com")))
         .thenReturn(List.of(Map.of("id", 10L, "storedStatus", "PUBLISHED", "linkStatus", "ACTIVE",
             "versionId", 4L)));
-    when(db.queryForList("SELECT id,status FROM submissions WHERE form_id=? AND user_id=?", 10L, 42L))
-        .thenReturn(List.of(Map.of("id", 99L, "status", "DRAFT")));
+    when(db.queryForList("SELECT id,status,version_id AS versionId FROM submissions WHERE form_id=? AND user_id=?", 10L, 42L))
+        .thenReturn(List.of(Map.of("id", 99L, "status", "DRAFT", "versionId", 4L)));
 
     Map<String, Object> result = service.startAssigned(10L, respondent());
 
