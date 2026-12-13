@@ -155,6 +155,16 @@ class RespondentAssessmentService {
 
     List<Map<String,Object>> oldAnswers=db.queryForList("SELECT a.*,q.external_id AS externalId,q.question_type AS oldType,o.label AS selectedLabel FROM answers a JOIN questions q ON q.id=a.question_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=?",submissionId);
 
+    Map<Long,List<Map<String,Object>>> migrationOptions=new java.util.LinkedHashMap<>();
+    for (Map<String,Object> oldAnswer : oldAnswers) {
+      if (oldAnswer.get("id") != null && Set.of("MULTI","RANKING").contains(String.valueOf(oldAnswer.get("oldType")))) {
+        long oldAnswerId=oldAnswer.get("id") instanceof Number n?n.longValue():-1L;
+        migrationOptions.put(oldAnswerId,db.queryForList(
+            "SELECT o.label,ao.rank_no FROM answer_options ao JOIN question_options o ON o.id=ao.option_id WHERE ao.answer_id=? ORDER BY ao.rank_no",
+            oldAnswerId));
+      }
+    }
+
     db.update("DELETE FROM answer_options WHERE answer_id IN (SELECT id FROM answers WHERE submission_id=? )",submissionId);
     db.update("DELETE FROM answers WHERE submission_id=?",submissionId);
 
@@ -169,10 +179,14 @@ class RespondentAssessmentService {
         String label=Objects.toString(oldAnswer.get("selectedLabel"),"");List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,newQuestionId,label);if(!ids.isEmpty())sel=ids.get(0);
       }
       long answerId=Util.insert(db,"INSERT INTO answers(submission_id,question_id,value_text,value_number,value_date,selected_option_id,remarks,state) VALUES(?,?,?,?,?,?,?,?)",submissionId,newQuestionId,oldAnswer.get("value_text"),oldAnswer.get("value_number"),oldAnswer.get("value_date"),sel,oldAnswer.get("remarks"),oldAnswer.get("state"));
-      if(Set.of("MULTI","RANKING").contains(newType)&&oldAnswer.get("id")!=null){
-        long oldAnswerId=((Number)oldAnswer.get("id")).longValue();
-        List<Map<String,Object>>selected=db.queryForList("SELECT o.label,ao.rank_no FROM answer_options ao JOIN question_options o ON o.id=ao.option_id WHERE ao.answer_id=? ORDER BY ao.rank_no",oldAnswerId);
-        int rank=1;for(Map<String,Object>option:selected){List<Long>newIds=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,newQuestionId,option.get("label"));if(!newIds.isEmpty())db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",answerId,newIds.get(0),newType.equals("RANKING")?rank++:null);}
+      if(Set.of("MULTI","RANKING").contains(newType)){
+        long oldAnswerId=oldAnswer.get("id") instanceof Number n?n.longValue():-1L;
+        List<Map<String,Object>> selected=migrationOptions.getOrDefault(oldAnswerId,List.of());
+        int rank=1;
+        for(Map<String,Object> option:selected){
+          List<Long> newIds=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,newQuestionId,option.get("label"));
+          if(!newIds.isEmpty())db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",answerId,newIds.get(0),rank++);
+        }
       }
     }
     db.update("UPDATE submissions SET version_id=?,status='DRAFT',submitted_at=NULL,row_version=row_version+1,last_saved_at=? WHERE id=?",currentVersion,Timestamp.from(Instant.now()),submissionId);

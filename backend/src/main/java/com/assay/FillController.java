@@ -98,6 +98,7 @@ public class FillController {
     Map<String, Object> s = mine(id, a);
     long publishedVersion = ((Number) s.get("publishedVersionId")).longValue();
     long submissionVersion = ((Number) s.get("version_id")).longValue();
+    boolean formUpdated = publishedVersion != submissionVersion;
     Map<String,Object> settings = Util.jsonMap(s.get("settings_json"));
     boolean submittedEditable = "SUBMITTED".equals(s.get("status")) && (settings == null || !Boolean.FALSE.equals(settings.get("allowEditAfterSubmit")));
     if (publishedVersion != submissionVersion && ("DRAFT".equals(s.get("status")) || submittedEditable)) {
@@ -130,8 +131,7 @@ public class FillController {
     m.put("id", id); m.put("formTitle", s.get("title")); m.put("status", s.get("status")); m.put("rowVersion", s.get("row_version"));
     settings=Util.jsonMap(s.get("settings_json"));
     publishedVersion = ((Number) s.get("publishedVersionId")).longValue();
-    boolean formUpdated = publishedVersion != vid;
-    m.put("formId",s.get("form_id"));m.put("versionNo", s.get("version_no")); m.put("expiresAt", s.get("expires_at")); m.put("readOnly", closed(s));m.put("allowEditAfterSubmit",settings==null||!Boolean.FALSE.equals(settings.get("allowEditAfterSubmit"))); m.put("sections", secs);m.put("publishedVersionId",publishedVersion);m.put("formUpdated",formUpdated);m.put("changes",formUpdated?changes(vid,publishedVersion):List.of());
+    m.put("formId",s.get("form_id"));m.put("versionNo", s.get("version_no")); m.put("expiresAt", s.get("expires_at")); m.put("readOnly", closed(s));m.put("allowEditAfterSubmit",settings==null||!Boolean.FALSE.equals(settings.get("allowEditAfterSubmit"))); m.put("sections", secs);m.put("publishedVersionId",publishedVersion);m.put("formUpdated",formUpdated);m.put("changes",formUpdated?changes(submissionVersion,publishedVersion):List.of());
     return m;
   }
 
@@ -213,8 +213,15 @@ public class FillController {
 
   private void preparePublicLatestDraft(long submissionId,long currentVersion,long uid){
     List<Map<String,Object>>oldAnswers=db.queryForList("SELECT a.*,q.external_id AS externalId,q.question_type AS oldType,o.label AS selectedLabel FROM answers a JOIN questions q ON q.id=a.question_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=?",submissionId);
+    Map<Long,List<Map<String,Object>>> migrationOptions=new LinkedHashMap<>();
+    for (Map<String,Object> oldAnswer : oldAnswers) {
+      if (oldAnswer.get("id") != null && Set.of("MULTI","RANKING").contains(String.valueOf(oldAnswer.get("oldType")))) {
+        long oldAnswerId=((Number)oldAnswer.get("id")).longValue();
+        migrationOptions.put(oldAnswerId,db.queryForList("SELECT o.label,ao.rank_no FROM answer_options ao JOIN question_options o ON o.id=ao.option_id WHERE ao.answer_id=? ORDER BY ao.rank_no",oldAnswerId));
+      }
+    }
     db.update("DELETE FROM answer_options WHERE answer_id IN (SELECT id FROM answers WHERE submission_id=? )",submissionId);db.update("DELETE FROM answers WHERE submission_id=?",submissionId);
-    for(Map<String,Object>a:oldAnswers){String key=Objects.toString(a.get("externalId"),"");List<Map<String,Object>>nq=db.queryForList("SELECT id,question_type AS type FROM questions WHERE version_id=? AND external_id=?",currentVersion,key);if(nq.isEmpty())continue;Map<String,Object>q=nq.get(0);String newType=Objects.toString(q.get("type"),"");if(!Objects.toString(a.get("oldType"),"").equals(newType))continue;long qid=((Number)q.get("id")).longValue();Object selected=null;if(!Set.of("MULTI","RANKING").contains(newType)&&a.get("selected_option_id")!=null){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,a.get("selectedLabel"));if(!ids.isEmpty())selected=ids.get(0);}long aid=Util.insert(db,"INSERT INTO answers(submission_id,question_id,value_text,value_number,value_date,selected_option_id,remarks,state) VALUES(?,?,?,?,?,?,?,?)",submissionId,qid,a.get("value_text"),a.get("value_number"),a.get("value_date"),selected,a.get("remarks"),a.get("state"));if(Set.of("MULTI","RANKING").contains(newType)&&a.get("id")!=null){List<Map<String,Object>>opts=db.queryForList("SELECT o.label,ao.rank_no FROM answer_options ao JOIN question_options o ON o.id=ao.option_id WHERE ao.answer_id=? ORDER BY ao.rank_no",((Number)a.get("id")).longValue());int rank=1;for(Map<String,Object>o:opts){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,o.get("label"));if(!ids.isEmpty())db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",aid,ids.get(0),newType.equals("RANKING")?rank++:null);}}}
+    for(Map<String,Object>a:oldAnswers){String key=Objects.toString(a.get("externalId"),"");List<Map<String,Object>>nq=db.queryForList("SELECT id,question_type AS type FROM questions WHERE version_id=? AND external_id=?",currentVersion,key);if(nq.isEmpty())continue;Map<String,Object>q=nq.get(0);String newType=Objects.toString(q.get("type"),"");if(!Objects.toString(a.get("oldType"),"").equals(newType))continue;long qid=((Number)q.get("id")).longValue();Object selected=null;if(!Set.of("MULTI","RANKING").contains(newType)&&a.get("selected_option_id")!=null){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,a.get("selectedLabel"));if(!ids.isEmpty())selected=ids.get(0);}long aid=Util.insert(db,"INSERT INTO answers(submission_id,question_id,value_text,value_number,value_date,selected_option_id,remarks,state) VALUES(?,?,?,?,?,?,?,?)",submissionId,qid,a.get("value_text"),a.get("value_number"),a.get("value_date"),selected,a.get("remarks"),a.get("state"));if(Set.of("MULTI","RANKING").contains(newType)){long oldAnswerId=a.get("id") instanceof Number n?n.longValue():-1L;List<Map<String,Object>>opts=migrationOptions.getOrDefault(oldAnswerId,List.of());int rank=1;for(Map<String,Object>option:opts){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,option.get("label"));if(!ids.isEmpty())db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",aid,ids.get(0),rank++);}}}
     db.update("UPDATE submissions SET version_id=?,status='DRAFT',submitted_at=NULL,row_version=row_version+1,last_saved_at=? WHERE id=?",currentVersion,Timestamp.from(Instant.now()),submissionId);db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'EDITED',?)",submissionId,uid);
   }
 }

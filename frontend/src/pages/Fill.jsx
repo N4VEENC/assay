@@ -19,12 +19,22 @@ export default function Fill() {
   const [indexWidth, setIndexWidth] = useState(DEFAULT_INDEX_WIDTH);
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState('Draft saved');
+  const updateKey = `assay-form-updated-${id}`;
+  const navigationEntry = performance.getEntriesByType?.('navigation')?.[0];
+  if (navigationEntry?.type === 'reload') sessionStorage.removeItem(updateKey);
+  const [updateNoticeVisible, setUpdateNoticeVisible] = useState(() => sessionStorage.getItem(updateKey) === 'true');
+  const [updateChanges, setUpdateChanges] = useState([]);
   const rv = useRef(0), dirty = useRef({}), timer = useRef(), busy = useRef(false), questionScroll = useRef(null);
 
   const load = async () => {
     try {
       const { data } = await api.get('/submissions/' + id);
       rv.current = data.rowVersion; setD(data);
+      if (data.formUpdated) {
+        setUpdateNoticeVisible(true);
+        sessionStorage.setItem(updateKey, 'true');
+        if (Array.isArray(data.changes)) setUpdateChanges(data.changes);
+      }
       const m = {}; data.sections.forEach((s) => s.questions.forEach((q) => { if (q.answer) m[q.id] = q.answer; }));
       setAns(m);
       if (data.status === 'SUBMITTED') setMode((x) => (x === 'ask' ? 'done' : x));
@@ -48,7 +58,7 @@ export default function Fill() {
       rv.current = r.data.rowVersion; setSaved(Object.keys(dirty.current).length ? 'Saving' : 'Draft saved');
     } catch (e) {
       setSaved('Save failed');
-      if (e.response?.status === 409) { toast(msg(e)); await load(); return; }
+      if (e.response?.status === 409) { setUpdateNoticeVisible(true); sessionStorage.setItem(updateKey, 'true'); toast(msg(e)); await load(); return; }
       const m = e.response?.data?.missing;
       if (m?.length) { setCur(Math.max(0, Q.findIndex((x) => x.id === m[0].questionId))); setMode('ask'); setErr('Required answers are missing.'); } else { toast(msg(e)); await load(); }
     }
@@ -211,20 +221,20 @@ export default function Fill() {
   const submit = async () => {
     try { await flush(); await api.post(`/submissions/${id}/submit`); setMode('done'); }
     catch (e) {
-      if (e.response?.status === 409) { toast(msg(e)); await load(); return; }
+      if (e.response?.status === 409) { setUpdateNoticeVisible(true); sessionStorage.setItem(updateKey, 'true'); toast(msg(e)); await load(); return; }
       const m = e.response?.data?.missing;
       if (m?.length) { setCur(Math.max(0, Q.findIndex((x) => x.id === m[0].questionId))); setMode('ask'); setErr('Required answers are missing.'); } else toast(msg(e));
     }
   };
 
-  const updateNotice = d.formUpdated ? (
-    <div className="form-update-notice" role="status">
+  const updateNotice = updateNoticeVisible ? (
+    <div className="form-update-notice" role="alert" aria-live="assertive">
       <div>
         <b>This form was updated</b>
         <p className="muted">Reload to use the latest published version. Answers already saved remain available.</p>
       </div>
-      <button className="link-btn" onClick={load}>Reload form →</button>
-      {d.changes?.length > 0 && <div className="form-update-changes"><span className="field-label">Changes</span>{d.changes.map((change,index)=><div className="form-update-change" key={`${change.externalId}-${index}`}><span className="mono">{change.externalId}</span><b>{change.type}</b><span className="muted">{change.message}</span></div>)}</div>}
+      <button className="link-btn" onClick={() => { sessionStorage.removeItem(updateKey); window.location.reload(); }}>Reload form →</button>
+      {updateChanges.length > 0 && <div className="form-update-changes"><span className="field-label">Changes</span>{updateChanges.map((change,index)=><div className="form-update-change" key={`${change.externalId}-${index}`}><span className="mono">{change.externalId}</span><b>{change.type}</b><span className="muted">{change.message}</span></div>)}</div>}
     </div>
   ) : null;
 

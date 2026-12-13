@@ -136,6 +136,13 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .side-item__input{width:100%;font-size:var(--fs-sm)}
 .q-row-open{width:100%}
 .options-editor{margin:18px 0}
+.option-row{display:grid;grid-template-columns:24px minmax(0,1fr) 32px;align-items:center;gap:var(--s-3);min-height:48px;border-bottom:1px solid var(--c-line)}
+.option-row:first-of-type{border-top:1px solid var(--c-line)}
+.option-row>span{width:auto;font:var(--fs-xs)/1 var(--f-mono);color:var(--c-muted);text-align:right}
+.option-row input{border:0;border-radius:0;padding:10px 0}
+.option-row input:focus{border-bottom:1px solid var(--c-accent)}
+.option-row .link-btn{justify-self:end;min-width:32px;padding:6px;text-align:center}
+.options-editor>.link-btn{margin-top:var(--s-3)}
 .add-question{margin:18px 12px}
 .drawer-actions{margin-top:28px;flex-wrap:wrap}
 .responses-toolbar{gap:20px}
@@ -506,3 +513,14 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .audience-page{padding-top:var(--s-5)}
 .audience-intro{margin:0 0 var(--s-5)}
 @media(max-width:800px){.form-context-bar{min-height:0;grid-template-columns:minmax(0,1fr) auto}.form-context-tabs{grid-column:1/-1;grid-row:2;justify-content:flex-start}.form-context-actions{grid-column:2;grid-row:1}.form-context-actions .btn-solid{padding-inline:var(--s-4)}.form-context-meta{display:none}}
+
+/* ---- Compact number answer */
+.number-answer-control{max-width:420px;margin-top:var(--s-3)}
+.number-answer-input{display:block;width:100%;min-height:44px;padding:8px 0;border:0;border-bottom:1px solid var(--c-line);border-radius:0;background:transparent;font-size:var(--fs-lg)}
+.number-answer-input:focus{border-bottom-color:var(--c-accent)}
+.number-answer-input:disabled{color:var(--c-muted);background:transparent;opacity:.65}
+.number-answer-meta{display:flex;justify-content:space-between;gap:var(--s-3);margin-top:6px;color:var(--c-muted);font-size:var(--fs-sm)}
+.checkbox-row{display:flex;align-items:center;gap:var(--s-2);width:max-content;margin:var(--s-3) 0 0}
+.checkbox-row input{width:auto;flex:none;border:0;padding:0}
+
+/* ---- Responsive */
