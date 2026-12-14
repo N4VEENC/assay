@@ -18,27 +18,27 @@ export default function Fill() {
   const [mode, setMode] = useState('ask');
   const [indexWidth, setIndexWidth] = useState(DEFAULT_INDEX_WIDTH);
   const [err, setErr] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [saved, setSaved] = useState('Draft saved');
   const updateKey = `assay-form-updated-${id}`;
   const navigationEntry = performance.getEntriesByType?.('navigation')?.[0];
   if (navigationEntry?.type === 'reload') sessionStorage.removeItem(updateKey);
   const [updateNoticeVisible, setUpdateNoticeVisible] = useState(() => sessionStorage.getItem(updateKey) === 'true');
-  const [updateChanges, setUpdateChanges] = useState([]);
+  const editingSubmittedRef = useRef(false);
   const rv = useRef(0), dirty = useRef({}), timer = useRef(), busy = useRef(false), questionScroll = useRef(null);
 
   const load = async () => {
     try {
       const { data } = await api.get('/submissions/' + id);
-      rv.current = data.rowVersion; setD(data);
+      rv.current = data.rowVersion; setD(data); setLoadError('');
       if (data.formUpdated) {
         setUpdateNoticeVisible(true);
         sessionStorage.setItem(updateKey, 'true');
-        if (Array.isArray(data.changes)) setUpdateChanges(data.changes);
       }
       const m = {}; data.sections.forEach((s) => s.questions.forEach((q) => { if (q.answer) m[q.id] = q.answer; }));
       setAns(m);
-      if (data.status === 'SUBMITTED') setMode((x) => (x === 'ask' ? 'done' : x));
-    } catch (e) { toast(msg(e)); }
+      if (data.status === 'SUBMITTED' && !editingSubmittedRef.current) setMode((x) => (x === 'ask' ? 'done' : x));
+    } catch (e) { const message=msg(e); setLoadError(message); toast(message); }
   };
   useEffect(() => {
     load();
@@ -49,23 +49,26 @@ export default function Fill() {
   }, [id]);
 
   const flush = async () => {
-    if (busy.current) { timer.current = setTimeout(flush, 400); return; }
+    if (busy.current) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return flush();
+    }
     const batch = Object.values(dirty.current);
-    if (!batch.length) return;
+    if (!batch.length) return true;
     dirty.current = {}; busy.current = true;
     try {
       const r = await api.put(`/submissions/${id}/answers`, { answers: batch }, { headers: { 'If-Match': String(rv.current) } });
-      rv.current = r.data.rowVersion; setSaved(Object.keys(dirty.current).length ? 'Saving' : 'Draft saved');
+      rv.current = r.data.rowVersion; setSaved(Object.keys(dirty.current).length ? 'Saving' : 'Draft saved'); busy.current=false; return true;
     } catch (e) {
-      setSaved('Save failed');
-      if (e.response?.status === 409) { setUpdateNoticeVisible(true); sessionStorage.setItem(updateKey, 'true'); toast(msg(e)); await load(); return; }
+      busy.current=false; setSaved('Save failed');
+      if (e.response?.status === 409) { setUpdateNoticeVisible(true); sessionStorage.setItem(updateKey, 'true'); toast(msg(e)); await load(); return false; }
       const m = e.response?.data?.missing;
       if (m?.length) { setCur(Math.max(0, Q.findIndex((x) => x.id === m[0].questionId))); setMode('ask'); setErr('Required answers are missing.'); } else { toast(msg(e)); await load(); }
+      return false;
     }
-    busy.current = false;
   };
 
-  if (!d) return <div className="page muted">Loading</div>;
+  if (!d) return <div className="page"><p className="muted">{loadError ? 'Could not open response' : 'Loading'}</p>{loadError && <p className="error-text">{loadError}</p>}</div>;
   const Q = d.sections.flatMap((s) => s.questions.map((q) => ({ ...q, sec: s })));
   const st = (q) => { const a = ans[q.id]; return a?.state === 'REVIEW' ? 'review' : has(a) ? 'done' : 'pend'; };
   const done = Q.filter((q) => has(ans[q.id])).length;
@@ -161,11 +164,21 @@ export default function Fill() {
     </div>
   );
 
+  const updateNotice = updateNoticeVisible ? (
+    <div className="form-update-notice" role="alert" aria-live="assertive">
+      <div>
+        <b>This form was updated</b>
+        <p className="muted">Reload to use the latest published version. Answers already saved remain available.</p>
+      </div>
+      <button className="link-btn" onClick={() => { sessionStorage.removeItem(updateKey); window.location.reload(); }}>Reload form →</button>
+    </div>
+  ) : null;
+
   if (mode === 'done') return (
-    <>{top}<div className="page">
+    <>{top}<div className="page">{updateNotice}
       <span className="eyebrow">Submitted · version {d.versionNo}</span>
       <p className="question-text">Thank you. Your response is submitted.</p>
-      {!d.readOnly && <button className="btn-solid" onClick={() => { setMode('ask'); setCur(0); }}>Edit my response</button>}
+      {!d.readOnly && <button className="btn-solid" onClick={() => { editingSubmittedRef.current=true; setMode('ask'); setCur(0); }}>Edit my response</button>}
     </div></>
   );
 
@@ -219,24 +232,17 @@ export default function Fill() {
   const back = () => { setErr(''); if (all) { const i = first(current.sec) - 1; if (i >= 0) setCur(first(Q[i].sec)); } else if (cur > 0) setCur(cur - 1); questionScroll.current?.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   const submit = async () => {
-    try { await flush(); await api.post(`/submissions/${id}/submit`); setMode('done'); }
+    try {
+      const savedBeforeSubmit=await flush();
+      if(!savedBeforeSubmit)return;
+      await api.post(`/submissions/${id}/submit`); editingSubmittedRef.current=false; setMode('done');
+    }
     catch (e) {
       if (e.response?.status === 409) { setUpdateNoticeVisible(true); sessionStorage.setItem(updateKey, 'true'); toast(msg(e)); await load(); return; }
       const m = e.response?.data?.missing;
       if (m?.length) { setCur(Math.max(0, Q.findIndex((x) => x.id === m[0].questionId))); setMode('ask'); setErr('Required answers are missing.'); } else toast(msg(e));
     }
   };
-
-  const updateNotice = updateNoticeVisible ? (
-    <div className="form-update-notice" role="alert" aria-live="assertive">
-      <div>
-        <b>This form was updated</b>
-        <p className="muted">Reload to use the latest published version. Answers already saved remain available.</p>
-      </div>
-      <button className="link-btn" onClick={() => { sessionStorage.removeItem(updateKey); window.location.reload(); }}>Reload form →</button>
-      {updateChanges.length > 0 && <div className="form-update-changes"><span className="field-label">Changes</span>{updateChanges.map((change,index)=><div className="form-update-change" key={`${change.externalId}-${index}`}><span className="mono">{change.externalId}</span><b>{change.type}</b><span className="muted">{change.message}</span></div>)}</div>}
-    </div>
-  ) : null;
 
   if (mode === 'review') {
     const miss = Q.filter((q) => q.mandatory && !has(ans[q.id])).length;
@@ -263,7 +269,7 @@ export default function Fill() {
 
   const secQs = Q.filter((x) => x.sec.id === current.sec.id);
   return (
-     <>{top}<div className="page respondent-page">{progress}
+     <>{top}<div className="page respondent-page">{updateNotice}{progress}
       <div className="resp-layout" style={{'--resp-index-width':`${indexWidth}px`}}><div className="resp-section-pane">{index}</div>
         <div className="resp-splitter" role="separator" aria-orientation="vertical" aria-label="Resize section list" aria-valuenow={indexWidth} tabIndex={0} onPointerDown={beginIndexResize} onDoubleClick={()=>setIndexWidth(DEFAULT_INDEX_WIDTH)} onKeyDown={e=>{if(e.key==='ArrowLeft')setIndexWidth(x=>Math.max(240,x-20));if(e.key==='ArrowRight')setIndexWidth(x=>Math.min(520,x+20));if(e.key==='Home')setIndexWidth(DEFAULT_INDEX_WIDTH);}}><span/></div>
         <div className="resp-question-pane">

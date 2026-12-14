@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -100,7 +101,8 @@ public class FillController {
     long submissionVersion = ((Number) s.get("version_id")).longValue();
     boolean formUpdated = publishedVersion != submissionVersion;
     Map<String,Object> settings = Util.jsonMap(s.get("settings_json"));
-    boolean submittedEditable = "SUBMITTED".equals(s.get("status")) && (settings == null || !Boolean.FALSE.equals(settings.get("allowEditAfterSubmit")));
+    boolean submittedEditable = "SUBMITTED".equals(s.get("status"))
+        && (settings == null || !Boolean.FALSE.equals(settings.get("allowEditAfterSubmit")));
     if (publishedVersion != submissionVersion && ("DRAFT".equals(s.get("status")) || submittedEditable)) {
       preparePublicLatestDraft(id, publishedVersion, Util.uid(a));
       s = mine(id, a);
@@ -211,17 +213,112 @@ public class FillController {
     return result;
   }
 
+  private boolean questionsUnchanged(Map<String,Object> oldQuestion,Map<String,Object> newQuestion){
+    if(!Objects.toString(oldQuestion.get("externalId"),"").trim().equals(Objects.toString(newQuestion.get("externalId"),"").trim()))return false;
+    if(!Objects.equals(oldQuestion.get("text"),newQuestion.get("text")))return false;
+    if(!Objects.toString(oldQuestion.get("oldType")!=null?oldQuestion.get("oldType"):oldQuestion.get("type"),"").equals(Objects.toString(newQuestion.get("type"),"")))return false;
+    if(!Objects.equals(oldQuestion.get("helpText"),newQuestion.get("helpText")))return false;
+    if(!mandatoryValue(oldQuestion.get("mandatory")).equals(mandatoryValue(newQuestion.get("mandatory"))))return false;
+    if(!jsonEqual(oldQuestion.get("validation"),newQuestion.get("validation")))return false;
+    if(!jsonEqual(oldQuestion.get("config"),newQuestion.get("config")))return false;
+    long oldId=oldQuestion.get("oldQuestionId") instanceof Number n?n.longValue():-1L;
+    long newId=newQuestion.get("id") instanceof Number n?n.longValue():-1L;
+    return optionSignature(oldId).equals(optionSignature(newId));
+  }
+
+  private String optionSignature(long questionId){
+    if(questionId<0)return "";
+    List<Map<String,Object>>options=db.queryForList("SELECT label,score,is_na FROM question_options WHERE question_id=? ORDER BY sort_order",questionId);
+    StringBuilder signature=new StringBuilder();
+    for(Map<String,Object>option:options){
+      signature.append(Objects.toString(option.get("label"),"")).append('|')
+        .append(normalizedScore(option.get("score"))).append('|')
+        .append(normalizedIsNa(option.get("is_na"))).append(';');
+    }
+    return signature.toString();
+  }
+
+  private String normalizedScore(Object value){
+    if(value==null)return "";
+    try{java.math.BigDecimal decimal=new java.math.BigDecimal(Objects.toString(value,""));return decimal.stripTrailingZeros().toPlainString();}
+    catch(RuntimeException ignored){return Objects.toString(value,"").trim();}
+  }
+
+  private String normalizedIsNa(Object value){
+    if(value==null)return "false";
+    if(value instanceof Boolean b)return b?"true":"false";
+    if(value instanceof Number n)return n.intValue()!=0?"true":"false";
+    String text=Objects.toString(value,"").trim().toLowerCase(Locale.ROOT);
+    return "true".equals(text)||"1".equals(text)||"yes".equals(text)?"true":"false";
+  }
+
   private void preparePublicLatestDraft(long submissionId,long currentVersion,long uid){
-    List<Map<String,Object>>oldAnswers=db.queryForList("SELECT a.*,q.external_id AS externalId,q.question_type AS oldType,o.label AS selectedLabel FROM answers a JOIN questions q ON q.id=a.question_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=?",submissionId);
-    Map<Long,List<Map<String,Object>>> migrationOptions=new LinkedHashMap<>();
-    for (Map<String,Object> oldAnswer : oldAnswers) {
-      if (oldAnswer.get("id") != null && Set.of("MULTI","RANKING").contains(String.valueOf(oldAnswer.get("oldType")))) {
+    List<Map<String,Object>>oldAnswers=db.queryForList("SELECT a.*,q.id AS oldQuestionId,q.external_id AS externalId,q.section_id AS oldSectionId,q.dimension_id AS oldDimensionId,q.question_text AS text,q.question_type AS oldType,q.help_text AS helpText,q.mandatory,q.validation_json AS validation,q.config_json AS config,s.code AS sectionCode,d.name AS dimensionName,o.label AS selectedLabel FROM answers a JOIN questions q ON q.id=a.question_id JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE a.submission_id=?",submissionId);
+    List<Map<String,Object>>newQuestions=db.queryForList("SELECT q.id,q.external_id AS externalId,q.section_id AS sectionId,q.dimension_id AS dimensionId,q.question_text AS text,q.question_type AS type,q.help_text AS helpText,q.mandatory,q.validation_json AS validation,q.config_json AS config,s.code AS sectionCode,d.name AS dimensionName FROM questions q JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id WHERE q.version_id=? ORDER BY s.sort_order,q.sort_order",currentVersion);
+    Map<String,Map<String,Object>>newByKey=new LinkedHashMap<>();
+    for(Map<String,Object>q:newQuestions)newByKey.put(migrationKey(q),q);
+    Map<Long,List<Map<String,Object>>>migrationOptions=new LinkedHashMap<>();
+    for(Map<String,Object>oldAnswer:oldAnswers){
+      if(oldAnswer.get("id")!=null&&Set.of("MULTI","RANKING").contains(String.valueOf(oldAnswer.get("oldType")))){
         long oldAnswerId=((Number)oldAnswer.get("id")).longValue();
         migrationOptions.put(oldAnswerId,db.queryForList("SELECT o.label,ao.rank_no FROM answer_options ao JOIN question_options o ON o.id=ao.option_id WHERE ao.answer_id=? ORDER BY ao.rank_no",oldAnswerId));
       }
     }
-    db.update("DELETE FROM answer_options WHERE answer_id IN (SELECT id FROM answers WHERE submission_id=? )",submissionId);db.update("DELETE FROM answers WHERE submission_id=?",submissionId);
-    for(Map<String,Object>a:oldAnswers){String key=Objects.toString(a.get("externalId"),"");List<Map<String,Object>>nq=db.queryForList("SELECT id,question_type AS type FROM questions WHERE version_id=? AND external_id=?",currentVersion,key);if(nq.isEmpty())continue;Map<String,Object>q=nq.get(0);String newType=Objects.toString(q.get("type"),"");if(!Objects.toString(a.get("oldType"),"").equals(newType))continue;long qid=((Number)q.get("id")).longValue();Object selected=null;if(!Set.of("MULTI","RANKING").contains(newType)&&a.get("selected_option_id")!=null){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,a.get("selectedLabel"));if(!ids.isEmpty())selected=ids.get(0);}long aid=Util.insert(db,"INSERT INTO answers(submission_id,question_id,value_text,value_number,value_date,selected_option_id,remarks,state) VALUES(?,?,?,?,?,?,?,?)",submissionId,qid,a.get("value_text"),a.get("value_number"),a.get("value_date"),selected,a.get("remarks"),a.get("state"));if(Set.of("MULTI","RANKING").contains(newType)){long oldAnswerId=a.get("id") instanceof Number n?n.longValue():-1L;List<Map<String,Object>>opts=migrationOptions.getOrDefault(oldAnswerId,List.of());int rank=1;for(Map<String,Object>option:opts){List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,option.get("label"));if(!ids.isEmpty())db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",aid,ids.get(0),rank++);}}}
-    db.update("UPDATE submissions SET version_id=?,status='DRAFT',submitted_at=NULL,row_version=row_version+1,last_saved_at=? WHERE id=?",currentVersion,Timestamp.from(Instant.now()),submissionId);db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'EDITED',?)",submissionId,uid);
+    db.update("DELETE FROM answer_options WHERE answer_id IN (SELECT id FROM answers WHERE submission_id=? )",submissionId);
+    db.update("DELETE FROM answers WHERE submission_id=?",submissionId);
+    for(Map<String,Object>oldAnswer:oldAnswers){
+      Map<String,Object>newQuestion=newByKey.get(migrationKey(oldAnswer));
+      if(newQuestion==null)continue;
+      if(!questionsUnchanged(oldAnswer,newQuestion))continue;
+      String newType=String.valueOf(newQuestion.get("type"));
+      long qid=((Number)newQuestion.get("id")).longValue();
+      Object selected=null;
+      if(!Set.of("MULTI","RANKING").contains(newType)&&oldAnswer.get("selected_option_id")!=null){
+        List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,oldAnswer.get("selectedLabel"));
+        if(!ids.isEmpty())selected=ids.get(0);
+      }
+      long aid=Util.insert(db,"INSERT INTO answers(submission_id,question_id,value_text,value_number,value_date,selected_option_id,remarks,state) VALUES(?,?,?,?,?,?,?,?)",submissionId,qid,oldAnswer.get("value_text"),oldAnswer.get("value_number"),oldAnswer.get("value_date"),selected,oldAnswer.get("remarks"),oldAnswer.get("state"));
+      if(Set.of("MULTI","RANKING").contains(newType)){
+        long oldAnswerId=oldAnswer.get("id") instanceof Number n?n.longValue():-1L;
+        int fallbackRank=1;
+        for(Map<String,Object>option:migrationOptions.getOrDefault(oldAnswerId,List.of())){
+          List<Long>ids=db.queryForList("SELECT id FROM question_options WHERE question_id=? AND label=? LIMIT 1",Long.class,qid,option.get("label"));
+          if(!ids.isEmpty()){
+            int rank=fallbackRank;
+            if("RANKING".equals(newType)&&option.get("rank_no") instanceof Number number)rank=number.intValue();
+            db.update("INSERT INTO answer_options(answer_id,option_id,rank_no) VALUES(?,?,?)",aid,ids.get(0),rank);
+            fallbackRank++;
+          }
+        }
+      }
+    }
+    List<Map<String,Object>> submissionState=db.queryForList("SELECT status,submitted_at AS submittedAt FROM submissions WHERE id=?",submissionId);
+    String existingStatus=submissionState.isEmpty()?"DRAFT":Objects.toString(submissionState.get(0).get("status"),"DRAFT");
+    Object submittedAt=submissionState.isEmpty()?null:submissionState.get(0).get("submittedAt");
+    if(!"SUBMITTED".equals(existingStatus))submittedAt=null;
+    db.update("UPDATE submissions SET version_id=?,status=?,submitted_at=?,row_version=row_version+1,last_saved_at=? WHERE id=?",currentVersion,existingStatus,submittedAt,Timestamp.from(Instant.now()),submissionId);
+    db.update("INSERT INTO submission_events(submission_id,event_type,actor_id) VALUES(?,'EDITED',?)",submissionId,uid);
+  }
+
+  private String migrationKey(Map<String,Object> question) {
+    String externalId=Objects.toString(question.get("externalId"),"").trim();
+    if(!externalId.isEmpty())return "external:"+externalId;
+    return "fingerprint:"+Objects.toString(question.get("sectionCode"),"").trim()+"|"
+      +Objects.toString(question.get("dimensionName"),"").trim()+"|"
+      +Objects.toString(question.get("text"),"").trim()+"|"
+      +Objects.toString(question.get("oldType")!=null?question.get("oldType"):question.get("type"),"").trim();
+  }
+
+  private Boolean mandatoryValue(Object value){
+    return Boolean.TRUE.equals(value)||(value instanceof Number n&&n.intValue()!=0);
+  }
+
+  private boolean jsonEqual(Object oldValue,Object newValue){
+    if(oldValue==null&&newValue==null)return true;
+    if(oldValue==null||newValue==null)return false;
+    Map<String,Object> oldMap=Util.jsonMap(oldValue);
+    Map<String,Object> newMap=Util.jsonMap(newValue);
+    if(oldMap!=null||newMap!=null)return oldMap!=null&&newMap!=null&&oldMap.equals(newMap);
+    return Objects.toString(oldValue,"").trim().equals(Objects.toString(newValue,"").trim());
   }
 }

@@ -6,19 +6,16 @@ import { useAuth } from '../auth.jsx';
 import { fmt } from '../components.jsx';
 
 function statusText(row) {
-  if (row.submissionStatus === 'SUBMITTED') return `Submitted ${fmt(row.submittedAt)}`;
-  if (row.submissionStatus === 'DRAFT') return `In progress · saved ${fmt(row.lastSavedAt)}`;
   if (!row.linkActive) return 'Unavailable';
-  if (row.displayStatus === 'PUBLISHED') return `Opens ${fmt(row.opensAt)}`;
+  if (row.displayStatus === 'PUBLISHED') return 'Scheduled';
   if (row.displayStatus === 'EXPIRED') return 'Expired';
   if (row.displayStatus === 'CLOSED') return 'Closed';
   return 'Open';
 }
 
 function dotClass(row) {
-  if (row.submissionStatus === 'SUBMITTED') return 'status-dot--ok';
   if (!row.linkActive || row.displayStatus === 'CLOSED' || row.displayStatus === 'EXPIRED') return 'status-dot--bad';
-  if (row.submissionStatus === 'DRAFT') return 'status-dot--info';
+  if (row.displayStatus === 'PUBLISHED') return 'status-dot--warn';
   return row.displayStatus === 'OPEN' ? 'status-dot--ok' : '';
 }
 
@@ -53,17 +50,6 @@ export default function MyAssessments() {
   useEffect(() => { load(); }, []);
 
   const open = async (row) => {
-    if (row.submissionId && row.submissionStatus === 'SUBMITTED' && row.formUpdated) {
-      try {
-        const { data } = await api.post(`/respondent/assessments/${row.formId}/start`);
-        nav(`/fill/${data.submissionId}`);
-        return;
-      } catch (e) {
-        setError(msg(e));
-        await load();
-        return;
-      }
-    }
     if (row.submissionId) {
       nav(`/fill/${row.submissionId}`);
       return;
@@ -115,9 +101,9 @@ export default function MyAssessments() {
                 const label = actionLabel(row);
                 const disabled = ['Unavailable', 'Expired', 'Closed'].includes(label) || label.startsWith('Opens ');
                 const progress = row.submissionStatus === 'SUBMITTED'
-                  ? 'Complete'
+                  ? 'Submitted'
                   : row.submissionStatus === 'DRAFT'
-                    ? `${row.answeredCount} of ${row.totalCount} answered`
+                    ? `In progress · ${row.answeredCount} of ${row.totalCount} answered`
                     : 'Not started';
                 return (
                   <tr key={row.formId}>
