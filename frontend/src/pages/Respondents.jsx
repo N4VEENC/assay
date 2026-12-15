@@ -212,7 +212,7 @@ export function Respondents() {
                           <button type="button" className="respondent-password-icon" aria-label={visibilityLabel} title={visibilityLabel} onClick={() => credential ? hidePassword(row.id) : revealPassword(row.id)}>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
                               <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" />
-                              {credential && <path d="m3 3 18 18" />}
+                              { !credential && <path d="m3 3 18 18" /> }
                             </svg>
                           </button>
                           <button type="button" className="respondent-password-icon" aria-label="Copy temporary password" title="Copy temporary password" onClick={() => copy(row.id)}>
