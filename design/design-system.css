@@ -523,4 +523,8 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .checkbox-row{display:flex;align-items:center;gap:var(--s-2);width:max-content;margin:var(--s-3) 0 0}
 .checkbox-row input{width:auto;flex:none;border:0;padding:0}
 
+/* ---- Shared password field positioning */
+.password-field{position:relative}
+.password-field input{width:100%;padding-right:var(--s-8)}
+.password-field__toggle{position:absolute;right:var(--s-1);top:50%;transform:translateY(-50%)}
 /* ---- Responsive */

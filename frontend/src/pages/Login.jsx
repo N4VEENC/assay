@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { msg } from '../api';
 import { home, useAuth } from '../auth.jsx';
+import { PasswordField } from '../components.jsx';
 
 export default function Login({ role }) {
   const isAdmin = role === 'ADMIN';
@@ -51,7 +52,7 @@ export default function Login({ role }) {
           <label className="field-label">Email</label>
           <input type="email" autoComplete="username" value={form.email} onChange={set('email')} required />
           <label className="field-label">Password</label>
-          <input type="password" autoComplete="current-password" value={form.password} onChange={set('password')} required />
+          <PasswordField value={form.password} onChange={set('password')} autoComplete="current-password" required />
           <div className="error-text login-error">{error}</div>
           <button className="btn-solid login-submit">Sign in →</button>
           <p className="login-footer">{isAdmin

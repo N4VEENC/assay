@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { msg } from '../api';
 import { useAuth } from '../auth.jsx';
+import { PasswordField } from '../components.jsx';
 
 export default function FirstPasswordChange() {
   const { changeTemporaryPassword, passwordChangeActive } = useAuth();
@@ -38,9 +39,9 @@ export default function FirstPasswordChange() {
         <form className="auth-box" onSubmit={submit}>
           <h2 className="h2">Choose a password</h2>
           <label className="field-label">New password</label>
-          <input type="password" autoComplete="new-password" minLength="8" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <PasswordField value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} required />
           <label className="field-label">Confirm password</label>
-          <input type="password" autoComplete="new-password" minLength="8" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+          <PasswordField value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" minLength={8} required />
           <div className="error-text login-error">{error}</div>
           <button className="btn-solid login-submit">Save password →</button>
         </form>

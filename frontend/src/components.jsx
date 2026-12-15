@@ -111,3 +111,21 @@ export function FormBar({ id, active, title, version, status, onNavigate, onTitl
     </div>
   );
 }
+
+export function PasswordEyeIcon({ visible }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" />
+    {!visible && <path d="m3 3 18 18" />}
+  </svg>;
+}
+
+export function PasswordField({ value, onChange, autoComplete, minLength, required }) {
+  const [visible, setVisible] = useState(false);
+  const label = visible ? 'Hide password' : 'Show password';
+  return <div className="password-field">
+    <input type={visible ? 'text' : 'password'} autoComplete={autoComplete} minLength={minLength} value={value} onChange={onChange} required={required} />
+    <button type="button" className="respondent-password-icon password-field__toggle" aria-label={label} title={label} onClick={() => setVisible((current) => !current)}>
+      <PasswordEyeIcon visible={visible} />
+    </button>
+  </div>;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, msg } from '../api';
-import { AdminBar, fmt, toast } from '../components.jsx';
+import { AdminBar, fmt, toast, PasswordEyeIcon } from '../components.jsx';
 import { RecordActions, RecordDialog } from '../components/AdminRecordActions.jsx';
 import TableScroll from '../components/TableScroll.jsx';
 import AdminListToolbar, { AdminListFilter } from '../components/AdminListToolbar.jsx';
@@ -210,10 +210,7 @@ export function Respondents() {
                         {available && <div className="respondent-password-controls">
                           <code className="mono">{credential ? credential.temporaryPassword : <span role="img" aria-label="Password masked">{'\u2022'.repeat(24)}</span>}</code>
                           <button type="button" className="respondent-password-icon" aria-label={visibilityLabel} title={visibilityLabel} onClick={() => credential ? hidePassword(row.id) : revealPassword(row.id)}>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" />
-                              { !credential && <path d="m3 3 18 18" /> }
-                            </svg>
+                            <PasswordEyeIcon visible={Boolean(credential)} />
                           </button>
                           <button type="button" className="respondent-password-icon" aria-label="Copy temporary password" title="Copy temporary password" onClick={() => copy(row.id)}>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
