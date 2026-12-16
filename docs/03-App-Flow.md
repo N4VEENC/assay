@@ -39,7 +39,7 @@
 
 ## Journey 2: respondent answers
 1. Opens `/f/:token` -> sees title and status -> **Start** -> logs in or registers -> returned to the link -> **Start** creates or resumes the submission.
-2. `/fill/:id` shows the progress bar, the section index with dot matrix, and one question at a time. The **Show all questions in this section** toggle lists the whole section on one page.
+2. `/fill/:id` shows the progress bar, the section index with dot matrix, and the whole current section by default. The **Show all questions in this section** toggle can switch to one question at a time. Clicking a question dot opens its section and scrolls that question into view in the question area.
 3. Each change autosaves. **Mark for review** toggles the review dot; unanswered questions remain pending. **Next** is blocked on an empty mandatory question.
 4. After the last question the review screen lists each section's answered count and any missing mandatory questions. **Submit** -> done page. **Edit my response** returns to `/fill/:id` until expiry.
 

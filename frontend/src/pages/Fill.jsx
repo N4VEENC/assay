@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, msg } from '../api';
 import { useAuth } from '../auth.jsx';
@@ -14,7 +14,7 @@ export default function Fill() {
   const [d, setD] = useState(null);
   const [ans, setAns] = useState({});
   const [cur, setCur] = useState(0);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(true);
   const [mode, setMode] = useState('ask');
   const [indexWidth, setIndexWidth] = useState(DEFAULT_INDEX_WIDTH);
   const [err, setErr] = useState('');
@@ -26,6 +26,8 @@ export default function Fill() {
   const [updateNoticeVisible, setUpdateNoticeVisible] = useState(() => sessionStorage.getItem(updateKey) === 'true');
   const editingSubmittedRef = useRef(false);
   const rv = useRef(0), dirty = useRef({}), timer = useRef(), busy = useRef(false), questionScroll = useRef(null);
+  const questionBlocks = useRef(new Map()), scrollTarget = useRef(null);
+  const [scrollRequest, setScrollRequest] = useState(0);
 
   const load = async () => {
     try {
@@ -47,6 +49,18 @@ export default function Fill() {
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, [id]);
+
+  useLayoutEffect(() => {
+    if (mode !== 'ask' || !scrollTarget.current) return;
+    const container = questionScroll.current;
+    const target = questionBlocks.current.get(scrollTarget.current);
+    if (!container || !target) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const targetTop = target.getBoundingClientRect().top;
+    const layoutDistance = (targetTop - containerTop) / getLayoutScale();
+    container.scrollTo({ top: Math.max(0, container.scrollTop + layoutDistance), behavior: 'smooth' });
+    scrollTarget.current = null;
+  }, [scrollRequest, cur, all, mode]);
 
   const flush = async () => {
     if (busy.current) {
@@ -107,7 +121,36 @@ export default function Fill() {
     );
     if (['SCALE', 'RATING', 'NPS'].includes(q.type)) {
       const lo = q.type === 'NPS' ? 0 : q.type === 'SCALE' ? Number(q.config?.min ?? 1) : 1, hi = q.type === 'NPS' ? 10 : q.type === 'SCALE' ? Number(q.config?.max ?? 5) : 5;
-      return <div className="scale-row">{Array.from({ length: hi - lo + 1 }, (_, k) => k + lo).map((n) => <button key={n} className={'choice' + (a.number !== null && a.number !== undefined && Number(a.number) === n ? ' is-selected' : '')} onClick={() => set(q, { number: n })}>{n}</button>)}</div>;
+      const labels = q.config?.labels || {};
+      const specialOptions = q.type === 'SCALE' && Array.isArray(q.config?.specialOptions) ? q.config.specialOptions : [];
+      if (q.type === 'SCALE') {
+        const options = [
+          ...Array.from({ length: Math.max(0, hi - lo + 1) }, (_, index) => {
+            const value = lo + index;
+            return { key: `scale-${value}`, label: labels[String(value)] || `Value ${value}`, value, selected: a.number !== null && a.number !== undefined && Number(a.number) === value };
+          }),
+          ...specialOptions.map((option) => {
+            const initials = option.label.trim().split(/\s+/).slice(0, 2).map((word) => word[0] || '').join('').toUpperCase();
+            const symbol = option.value === 'DONT_KNOW' ? '?' : option.value === 'NOT_APPLICABLE' ? '—' : initials || '•';
+            return { key: `special-${option.value}`, label: option.label, value: option.value, symbol, selected: a.text === option.value };
+          }),
+        ];
+        return <div className="scale-options" role="group" aria-label="Scale response options">
+          {options.map((option) => <div className="scale-option" key={option.key}>
+            <span className="scale-option__label">{option.label}</span>
+            <button type="button" className={'scale-option__button' + (option.selected ? ' is-selected' : '')} aria-label={`${typeof option.value === 'number' ? option.value + ', ' : ''}${option.label}`} aria-pressed={option.selected} disabled={d.readOnly} onClick={() => set(q, typeof option.value === 'number' ? { number: option.value, text: null } : { number: null, text: option.value })}>
+              {typeof option.value === 'number' ? option.value : option.symbol}
+            </button>
+          </div>)}
+        </div>;
+      }
+      return <>
+        <div className="scale-row" style={{ gridTemplateColumns: `repeat(${hi - lo + 1}, minmax(0, 1fr))` }}>
+          {Array.from({ length: hi - lo + 1 }, (_, k) => k + lo).map((n) => <button key={n} type="button" aria-pressed={a.number !== null && a.number !== undefined && Number(a.number) === n} disabled={d.readOnly} className={'choice' + (a.number !== null && a.number !== undefined && Number(a.number) === n ? ' is-selected' : '')} onClick={() => set(q, { number: n, text: null })}>
+            <span className="scale-value">{n}</span>
+          </button>)}
+        </div>
+      </>;
     }
     if (q.type === 'LONG') return <textarea className="long-answer-input" rows={6} placeholder="Type your answer here…" value={a.text ?? ''} onChange={(e) => set(q, { text: e.target.value })} />;
     if (q.type === 'NUMBER') {
@@ -140,7 +183,7 @@ export default function Fill() {
   const block = (q, small) => {
     const a = ans[q.id] || {};
     return (
-      <div className={'question-block'+(d.readOnly?' is-read-only':'')} key={q.id}>
+      <div ref={(element) => { if (element) questionBlocks.current.set(q.id, element); else questionBlocks.current.delete(q.id); }} className={'question-block'+(d.readOnly?' is-read-only':'')} key={q.id}>
         <div className="question-context"><span className="dimension-label">{q.dimensionName}</span><span className="eyebrow">{q.externalId || q.id}</span></div>
         <p className={'question-text' + (small ? ' question-text--sm' : '')}>{q.text}{q.mandatory && <em> *</em>}</p>
         {q.helpText && <p className="muted">Evidence: {q.helpText}</p>}
@@ -202,18 +245,18 @@ export default function Fill() {
   );
 
   const index = (
-    <div>
+    <>
       <p className="section-index-label">Sections</p>
-      {secState.map(({ s, qs, k }) => (
+      <div className="section-index-scroll">{secState.map(({ s, qs, k }) => (
         <div key={s.id} className={'index__item' + (mode === 'ask' && current?.sec.id === s.id ? ' is-current' : '')}>
           <button className="index__head" onClick={() => { setMode('ask'); setCur(Math.max(0, first(s))); }}>
             <span>{s.code ? s.code + ' · ' : ''}{s.name}</span><span className="index__count"><b>{k}/{qs.length}</b><small>{qs.length - k} left</small></span>
           </button>
-          <div className="dot-matrix">{qs.map((q) => <button key={q.id} title={q.externalId} className={'dot-matrix__dot is-' + st(q) + (mode === 'ask' && current?.id === q.id ? ' is-current' : '')} onClick={() => { setMode('ask'); setCur(Q.indexOf(q)); }} />)}</div>
+          <div className="dot-matrix">{qs.map((q) => <button type="button" key={q.id} title={q.externalId || q.text} aria-label={`Open question ${q.externalId || q.text}`} className={'dot-matrix__dot is-' + st(q) + (mode === 'ask' && current?.id === q.id ? ' is-current' : '')} onClick={() => { scrollTarget.current = q.id; setMode('ask'); setCur(Q.indexOf(q)); setErr(''); setScrollRequest((request) => request + 1); }} />)}</div>
         </div>
-      ))}
+      ))}</div>
       <div className="legend">{[['done', 'Answered'], ['review', 'Review'], ['pend', 'Unanswered']].map(([k, n]) => <span key={k}><i className={'is-' + k} />{n} <b>{cnt(k)}</b></span>)}</div>
-    </div>
+    </>
   );
 
   const next = () => {

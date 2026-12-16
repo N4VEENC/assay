@@ -9,7 +9,7 @@
 
 ## Phase 4 to 5: forms table and import
 6. The forms table matches docs/04, shows question and section counts for the displayed version, shows opening dates for scheduled forms and last response activity, uses the title to open Builder or Responses, and has no separate Open, not-responded, not-submitted or completion columns. Each Respondents cell identifies its audience and labels the submitted, in-progress and not-started counts; unrestricted links omit the unknowable not-started count.
-7. Importing `sample/QE_Assessment_PreRead_Questionnaire_App_Leads.csv` gives 11 sections, 23 dimensions, 72 questions, 53 mandatory, 18 questions with options scored 1 to 4, and "Don't know" flagged `isNa`.
+7. Importing `sample/QE_Assessment_PreRead_Questionnaire_App_Leads.csv` gives 11 sections, 23 dimensions, 72 questions, 53 mandatory and 18 `SCALE` questions with 1–4 labels plus the configured "Don't know" or "N/A" response; special responses are not scored.
 8. A file with a duplicate Q_ID, a missing column, an unknown type and an empty question returns all four errors with rows and columns and saves nothing.
 9. A file with semicolons, a BOM and quoted commas imports correctly.
 
@@ -30,13 +30,13 @@
 18. Start twice returns the same submission. Two different respondents get separate submissions.
 19. Answer five questions, reload: answers and dot states are kept. The progress numbers (`8/12 · 4 left`, overall remaining) are correct.
 20. Mark for review toggles the warn dot; edits autosave automatically. The legend counts match answered, review and unanswered dots.
-21. "Show all questions in this section" lists the whole section; turning it off returns to one question.
+21. "Show all questions in this section" is on by default and lists the whole section; turning it off returns to one question. Clicking any section question dot opens that section and scrolls the target question into view in the question pane in either toggle state.
 22. Submit with a missing mandatory answer is blocked and the review screen lists it. A valid submit shows the done page. Editing after submit works until expiry and is blocked after.
-23. All 15 types render and validate per docs/07. Two tabs saving the same submission produce a 409 toast, not data loss.
+23. All 15 types render and validate per docs/07. Import accepts `Scale N-M` ranges from 1 through 9 with a label for every value; all numeric and configured special scale answers appear horizontally with labels above round clickable controls, and only numeric answers contribute to scores. Two tabs saving the same submission produce a 409 toast, not data loss.
 
 ## Phase 9: responses
 24. With two submitted respondents, the Respondents table, per-person view, By question expansion and Scores all match the database.
-25. The dot on a score row sits at `(score - 1) / 3`; target line at `(target - 1) / 3`; colors follow the rule in docs/07.
+25. The dot on a score row sits at `(score - 1) / 8`; target line at `(target - 1) / 8`; imported scales from 1–9 stay within the track and colors follow the rule in docs/07.
 26. Wide, long and per-person CSVs open in Excel with correct accents, quoting and a leading `'` on cells beginning with `=`.
    - An autosaved draft appears as In progress with a null score and becomes Incomplete at expiry. Direct detail and per-person export requests return 404 while it is a draft. By question, Scores, and both bulk exports include submitted responses only.
 

@@ -34,15 +34,15 @@ Columns: `Q_ID, Section, Dimension, Question, Response_Type, Response_Options, E
 - `Response` and `Comments` are ignored.
 - `Section` such as `A. Respondent & Application`: code `A`, name `Respondent & Application`. Sections and dimensions are created in order of first appearance. A dimension belongs to the section where it appears.
 - `Response_Options` split on `|` and trimmed.
-- `Response_Type` mapping: Text -> SHORT, Single choice -> SINGLE, Multi choice -> MULTI, Scale 1-4 -> SINGLE with scores, Number -> NUMBER.
-- Scale 1-4 options look like `1 = Not in place`: score = the number, label = the text. An option named `Don't know` gets `is_na = true` and no score.
+- `Response_Type` mapping: Text -> SHORT, Single choice -> SINGLE, Multi choice -> MULTI, Scale N-M -> SCALE (integer bounds from 1 to 9, with N < M), Number -> NUMBER.
+- Scale N-M options contain one non-empty numeric label for every value from N through M plus optional `Don't know` and/or `N/A`. Store value labels and special response choices in SCALE `config_json`; save numeric selections in `value_number` and special selections in `value_text` as `DONT_KNOW` or `NOT_APPLICABLE`.
 - Number options like `0-100 | Don't know`: `validation_json {"min":0,"max":100}` and `config_json {"allowDontKnow":true}`.
 - `Mandatory`: `Y` or `N` (also accept yes, no, true, false).
 - Validate everything first and collect all errors with row number and column: missing column, empty Q_ID, Section, Dimension or Question, duplicate Q_ID, unknown type, choice type with no options, bad Mandatory. If any error, save nothing and return the list.
 - Save with `JdbcTemplate.batchUpdate` in one transaction: form (status DRAFT), version 1 (DRAFT), sections, dimensions, questions, options.
 
 ## Scoring
-Only options with a score count. A scored question's score is the selected option's score; `Don't know` is excluded. Section and dimension scores are the average of the scored answers (range 1 to 4). Default target 3.0 (stored in `settings_json.target`). In the sample sheet only the 18 Scale 1-4 questions are scored.
+Only scored choice options and numeric SCALE answers count. A SCALE score is its numeric `value_number`; configured `Don't know` and `N/A` responses are excluded. Section and dimension scores are the average of scored answers (imported scales use values 1 to 9). Default target 3.0 (stored in `settings_json.target`). In the sample sheet only the 18 Scale 1-4 questions are scored.
 
 ## Constraints
 No Docker. Java 21. Only the libraries listed above. Works on Chrome and Edge. The UI must follow `docs/04`.

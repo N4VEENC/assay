@@ -67,7 +67,7 @@ QuestionInput = { "dimensionId":null|int,"text","type","helpText","mandatory","v
 ## validation and config JSON
 `validation` keys (all optional; ignore keys that do not apply to the type): `minLength` (int) and `maxLength` (int) for SHORT, LONG, EMAIL; `min`, `max` (numbers) and `integerOnly` (bool) for NUMBER; `minDate`, `maxDate` (`YYYY-MM-DD`) for DATE; `requireComment` (bool) for any type; `emailFormat` (bool, always true for EMAIL).
 Builder Validation choices depend on question type: Minimum/Maximum length for SHORT, LONG and EMAIL; Number range for NUMBER; Email format for EMAIL; Date range for DATE; Evidence required (`requireComment`) for any type. Minimum/Maximum length expose editable integer bounds, Number range exposes editable numeric bounds, and Date range exposes Earliest date (`minDate`) and Latest date (`maxDate`). At least one bound is required for ranges; minimum/earliest must not exceed maximum/latest. The server rejects respondent answers outside configured bounds.
-`config` keys: `allowDontKnow` (bool, NUMBER) and, for SCALE, `{ "min":1,"max":5,"minLabel":"","maxLabel":"" }`. RATING is fixed 1 to 5 (stars), NPS fixed 0 to 10.
+`config` keys: `allowDontKnow` (bool, NUMBER) and, for SCALE, `{ "min":1,"max":4,"labels":{"1":"Not in place","2":"Ad hoc","3":"Defined & mostly followed","4":"Optimized & measured"},"specialOptions":[{"value":"DONT_KNOW","label":"Don't know"}] }`. CSV imports accept `Scale N-M` where N and M are whole numbers from 1 through 9 and N < M; options must include one non-empty label for every integer in the declared range. `labels` maps each integer scale value to the text shown above its round selectable control (or the value label when none is provided). `specialOptions` is an optional list of non-numeric answer choices shown in the same horizontal row; supported values are `DONT_KNOW` and `NOT_APPLICABLE`. A special answer is sent in `Answer.text` using its configured `value`; numeric answers are sent in `Answer.number`. Numeric `SCALE` answers are whole numbers within the configured range. RATING is fixed 1 to 5 (stars), NPS fixed 0 to 10.
 
 ## How each type is rendered, stored and checked
 | Type | Respondent widget | Stored in `answers` | Server checks |
@@ -78,7 +78,7 @@ Builder Validation choices depend on question type: Minimum/Maximum length for S
 | MULTI | `.choice-list` many | answer_options | all options belong to question |
 | DROPDOWN | `.dd` | selected_option_id | option belongs to question |
 | YES_NO | two choices Yes, No | selected_option_id | same |
-| SCALE | `.scale-row` min..max | value_number | within min..max |
+| SCALE | Horizontal row of numeric and configured special choices; each has its label above a round selectable control | value_number, or value_text with a configured special value | whole number within min..max, or an exact configured special value |
 | RATING | `.scale-row` 1..5 with stars | value_number | 1..5 |
 | NPS | `.scale-row` 0..10 | value_number | 0..10 |
 | LIKERT | five choices | selected_option_id | same |
@@ -87,7 +87,7 @@ Builder Validation choices depend on question type: Minimum/Maximum length for S
 | TIME | time input | value_text `HH:mm` | format |
 | NUMBER | number input (+ "Don't know" checkbox if `allowDontKnow`) | value_number, or value_text `DONT_KNOW` | min/max/integerOnly |
 | EMAIL | email input | value_text | email format |
-Scoring only uses `selected_option_id` options that have a `score`. `isNa` options are never scored. MULTI, RANKING, scale-number types, text types are not scored.
+Scoring uses `selected_option_id` options that have a `score`, plus numeric `SCALE` answers from `value_number`. `isNa` choice options and configured non-numeric `SCALE` special answers are never scored. MULTI, RANKING, RATING, NPS, NUMBER and text/date/time types are not scored. SCALE question distributions use configured labels for numeric values and configured labels for special answers; average scores include only numeric SCALE answers.
 **Answered** means any of: optionIds not empty, text not empty, number not null, date not null. A comment alone does not count.
 
 ## Public and publishing
@@ -126,7 +126,7 @@ Drafts appear in the Respondents list with progress metadata and a null score. `
 `GET /forms/{id}/questions/summary?versionId=&sectionId=` (`versionId` defaults to current published, `sectionId` optional) -> `[ { "questionId","externalId","sectionId","sectionCode","sectionName","dimensionName","text","type","answeredCount","distribution":null|[ { "label","count","pct" } ],"avgScore":null|2.9 } ]`. `distribution` is null for text, number, date, time types.
 `GET /forms/{id}/questions/{qid}/answers?versionId=` -> `[ { "submissionId","name","email","status","answerText","score","remarks" } ]` (one entry per respondent; `answerText` null if unanswered).
 `GET /forms/{id}/scores?versionId=` -> `{ "target":3.0,"overall":null|2.7,"sections":[ { "id","code","name","score":null|2.8,"dimensions":[ { "id","name","score":null|2.6,"scoredQuestions":3 } ] } ],"heat":[ { "questionId","externalId","sectionId","avgScore":null|2.5 } ] }`.
-Score row dot position = `(score - 1) / 3 * 100` percent; target line at `(target - 1) / 3 * 100`. Color: score >= target accent, >= target - 1 warn, below bad. Unscored questions are tint in the heat strip.
+Score row and target positions use a 1–9 track: `(score - 1) / 8 * 100` percent and `(target - 1) / 8 * 100` respectively. Color: score >= target accent, >= target - 1 warn, below bad. Unscored questions are tint in the heat strip.
 
 ## Exports (ADMIN). Frontend downloads with Axios `responseType: 'blob'` (the bearer token is required) and a temporary link.
 `GET /forms/{id}/export?format=wide|long&versionId=` -> `text/csv; charset=UTF-8`, starts with a BOM, filename `<title-slug>-responses-<format>.csv`. Wide export defaults to the current published version and accepts a selected `versionId`; long export includes all versions.
