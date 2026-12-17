@@ -246,7 +246,7 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
 .respondent-page>.progress-seg{flex:none}
 .resp-section-pane{display:flex;min-width:0;min-height:0;flex-direction:column;overflow:hidden;padding-right:18px}
 .section-index-label{display:flex;min-height:51px;flex:none;align-items:center;margin:0 0 var(--s-5);padding:14px 0;border-bottom:1px solid var(--c-ink);font:var(--fs-sm)/1.5 var(--f-mono);text-transform:uppercase;letter-spacing:.07em;color:var(--c-muted)}
-.section-index-scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain}
+.section-index-scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;margin-right:calc(-1 * (18px + var(--s-5)));padding-right:calc(18px + var(--s-5))}
 .resp-section-pane>.legend{flex:none;padding:var(--s-3) 0;background:var(--c-bg)}
 .resp-question-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding-left:18px}
 .resp-question-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 14px 18px 0}
@@ -447,7 +447,7 @@ input:focus,textarea:focus{border-color:var(--c-accent)} textarea{resize:vertica
   .respondent-page{height:auto;min-height:0;display:block;overflow:visible;padding-bottom:var(--s-7)}
   .resp-section-pane{display:block;max-height:none;overflow:visible;padding-right:0;border-bottom:1px solid var(--c-line)}
   .section-index-label{min-height:0}
-  .section-index-scroll{overflow:visible}
+  .section-index-scroll{overflow:visible;padding-right:0}
   .resp-question-pane{min-height:0;overflow:visible;padding-left:0}
   .resp-question-scroll{overflow:visible}
   .resp-question-pane--review{overflow:visible;padding-right:0}

@@ -28,6 +28,7 @@ export default function Fill() {
   const editingSubmittedRef = useRef(false);
   const rv = useRef(0), dirty = useRef({}), timer = useRef(), busy = useRef(false), questionScroll = useRef(null);
   const questionBlocks = useRef(new Map()), scrollTarget = useRef(null);
+  const sectionIndexScroll = useRef(null), sectionItems = useRef(new Map()), lastScrolledSection = useRef(null);
   const [scrollRequest, setScrollRequest] = useState(0);
 
   const load = async () => {
@@ -62,6 +63,20 @@ export default function Fill() {
     container.scrollTo({ top: Math.max(0, container.scrollTop + layoutDistance), behavior: 'smooth' });
     scrollTarget.current = null;
   }, [scrollRequest, cur, all, mode]);
+
+  useLayoutEffect(() => {
+    if (!d || mode === 'done') return;
+    const activeSectionId = Q[cur]?.sec.id;
+    if (activeSectionId == null || lastScrolledSection.current === activeSectionId) return;
+    const container = sectionIndexScroll.current;
+    const target = sectionItems.current.get(activeSectionId);
+    if (!container || !target) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const targetTop = target.getBoundingClientRect().top;
+    const layoutDistance = (targetTop - containerTop) / getLayoutScale();
+    container.scrollTo({ top: Math.max(0, container.scrollTop + layoutDistance), behavior: 'smooth' });
+    lastScrolledSection.current = activeSectionId;
+  }, [cur, d, mode]);
 
   const flush = async () => {
     if (busy.current) {
@@ -253,8 +268,8 @@ export default function Fill() {
   const index = (
     <>
       <p className="section-index-label">Sections</p>
-      <div className="section-index-scroll">{secState.map(({ s, qs, k }) => (
-        <div key={s.id} className={'index__item' + (mode === 'ask' && current?.sec.id === s.id ? ' is-current' : '')}>
+      <div className="section-index-scroll" ref={sectionIndexScroll}>{secState.map(({ s, qs, k }) => (
+        <div ref={(element) => { if (element) sectionItems.current.set(s.id, element); else sectionItems.current.delete(s.id); }} key={s.id} className={'index__item' + (mode === 'ask' && current?.sec.id === s.id ? ' is-current' : '')}>
           <button className="index__head" onClick={() => { setMode('ask'); setCur(Math.max(0, first(s))); }}>
             <span>{s.code ? s.code + ' · ' : ''}{s.name}</span><span className="index__count"><b>{k}/{qs.length}</b><small>{qs.length - k} left</small></span>
           </button>

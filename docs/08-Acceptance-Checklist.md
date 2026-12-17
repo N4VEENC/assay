@@ -30,7 +30,7 @@
 18. Start twice returns the same submission. Two different respondents get separate submissions.
 19. Answer five questions, reload: answers and dot states are kept. The progress numbers (`8/12 · 4 left`, overall remaining) are correct.
 20. Mark for review toggles the warn dot; edits autosave automatically. The legend counts match answered, review and unanswered dots. In MULTI questions, selecting an option labeled `None` clears other selections, and selecting another option clears `None`.
-21. "Show all questions in this section" is on by default and lists the whole section; turning it off returns to one question. Clicking any section question dot opens that section and scrolls the target question into view in the question pane in either toggle state.
+21. "Show all questions in this section" is on by default and lists the whole section; turning it off returns to one question. Clicking any section question dot opens that section and scrolls the target question into view in the question pane in either toggle state. When the active section changes via progress segment, section heading, question dot, or Next/Back, the selected section scrolls to the top of the left index.
 22. Submit with a missing mandatory answer is blocked and the review screen lists it. A valid submit shows the done page. Editing after submit works until expiry and is blocked after.
 23. All 15 types render and validate per docs/07. Import accepts `Scale N-M` ranges from 1 through 9 with a label for every value; all numeric and configured special scale answers appear horizontally with labels above round clickable controls, and only numeric answers contribute to scores. Two tabs saving the same submission produce a 409 toast, not data loss.
 
