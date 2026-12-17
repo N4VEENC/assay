@@ -75,7 +75,7 @@ Builder Validation choices depend on question type: Minimum/Maximum length for S
 | SHORT | one-line input | value_text | min/max length |
 | LONG | textarea 5 rows | value_text | min/max length |
 | SINGLE | `.choice-list` one selectable | selected_option_id | option belongs to question |
-| MULTI | `.choice-list` many | answer_options | all options belong to question |
+| MULTI | `.choice-list` many; an option labeled `None` is mutually exclusive with every other option | answer_options | all options belong to question; `None` cannot be combined with another selection |
 | DROPDOWN | `.dd` | selected_option_id | option belongs to question |
 | YES_NO | two choices Yes, No | selected_option_id | same |
 | SCALE | Horizontal row of numeric and configured special choices; each has its label above a round selectable control | value_number, or value_text with a configured special value | whole number within min..max, or an exact configured special value |
@@ -87,7 +87,7 @@ Builder Validation choices depend on question type: Minimum/Maximum length for S
 | TIME | time input | value_text `HH:mm` | format |
 | NUMBER | number input (+ "Don't know" checkbox if `allowDontKnow`) | value_number, or value_text `DONT_KNOW` | min/max/integerOnly |
 | EMAIL | email input | value_text | email format |
-Scoring uses `selected_option_id` options that have a `score`, plus numeric `SCALE` answers from `value_number`. `isNa` choice options and configured non-numeric `SCALE` special answers are never scored. MULTI, RANKING, RATING, NPS, NUMBER and text/date/time types are not scored. SCALE question distributions use configured labels for numeric values and configured labels for special answers; average scores include only numeric SCALE answers.
+Scoring uses `selected_option_id` options that have a `score`, plus numeric `SCALE` answers from `value_number`. `isNa` choice options and configured non-numeric `SCALE` special answers are never scored. MULTI, RANKING, RATING, NPS, NUMBER and text/date/time types are not scored. SCALE question distributions use configured labels for numeric values and configured labels for special answers; average scores include only numeric SCALE answers. In all response CSV exports, a numeric SCALE answer is formatted as `<number> - <configured label>` when a label exists, and as the number alone when it does not.
 **Answered** means any of: optionIds not empty, text not empty, number not null, date not null. A comment alone does not count.
 
 ## Public and publishing

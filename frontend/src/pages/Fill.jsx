@@ -6,6 +6,7 @@ import { getLayoutScale, Switch, toast } from '../components.jsx';
 
 const CHOICE = ['SINGLE', 'YES_NO', 'LIKERT', 'DROPDOWN', 'MULTI', 'RANKING'];
 const DEFAULT_INDEX_WIDTH = 400;
+const isNoneOption = (label) => /^none(?:\b|$)/i.test(label?.trim() || '');
 const has = (a) => !!a && ((a.optionIds?.length ?? 0) > 0 || (a.text ?? '').trim() !== '' || (a.number !== null && a.number !== undefined && a.number !== '') || !!a.date);
 
 export default function Fill() {
@@ -96,7 +97,12 @@ export default function Fill() {
   const flag = (q, s) => set(q, { state: ans[q.id]?.state === s ? 'ANSWERED' : s });
   const pick = (q, o) => {
     const a = ans[q.id]?.optionIds || [];
-    if (q.type === 'MULTI' || q.type === 'RANKING') set(q, { optionIds: a.includes(o.id) ? a.filter((x) => x !== o.id) : [...a, o.id] });
+    if (q.type === 'MULTI') {
+      const noneOption = (q.options || []).find((option) => isNoneOption(option.label));
+      if (noneOption?.id === o.id) set(q, { optionIds: a.includes(o.id) ? a.filter((x) => x !== o.id) : [o.id] });
+      else set(q, { optionIds: a.includes(o.id) ? a.filter((x) => x !== o.id && x !== noneOption?.id) : [...a.filter((x) => x !== noneOption?.id), o.id] });
+    }
+    else if (q.type === 'RANKING') set(q, { optionIds: a.includes(o.id) ? a.filter((x) => x !== o.id) : [...a, o.id] });
     else set(q, { optionIds: [o.id] });
   };
   const beginIndexResize = (e) => {

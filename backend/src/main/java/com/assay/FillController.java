@@ -160,7 +160,7 @@ public class FillController {
       if(!multi&&ids.size()>1)throw Util.err(400,"Only one option may be selected");
       if(!List.of("SINGLE","MULTI","DROPDOWN","YES_NO","LIKERT","RANKING").contains(type)&&!ids.isEmpty())throw Util.err(400,"This question does not accept options");
       Set<Long> unique=new HashSet<>();for(Object raw:ids){if(!(raw instanceof Number n)||!unique.add(n.longValue()))throw Util.err(400,"Invalid or duplicate option");}
-      if(!ids.isEmpty()){List<Long> valid=db.queryForList("SELECT id FROM question_options WHERE question_id=?",Long.class,qid);Set<Long> allowed=new HashSet<>(valid);for(Object raw:ids)if(!allowed.contains(((Number)raw).longValue()))throw Util.err(400,"Option does not belong to question");}
+      if(!ids.isEmpty()){List<Map<String,Object>> options=db.queryForList("SELECT id,label FROM question_options WHERE question_id=?",qid);Set<Long> allowed=new HashSet<>();for(Map<String,Object> option:options)allowed.add(((Number)option.get("id")).longValue());for(Object raw:ids)if(!allowed.contains(((Number)raw).longValue()))throw Util.err(400,"Option does not belong to question");if(type.equals("MULTI")&&noneSelectedWithOtherOptions(ids,options))throw Util.err(400,"None cannot be selected with other options");}
       validateAnswer(type,validation,config,text,num,date,remarks,(!ids.isEmpty()||text!=null||num!=null||date!=null));
       db.update("DELETE FROM answers WHERE submission_id=? AND question_id=?", id, qid);
       boolean value = !ids.isEmpty() || text != null || num != null || date != null;
@@ -173,6 +173,13 @@ public class FillController {
     Integer done = db.queryForObject("SELECT COUNT(*) FROM answers a WHERE a.submission_id=? AND " + Util.HAS, Integer.class, id);
     Integer total = db.queryForObject("SELECT COUNT(*) FROM questions WHERE version_id=?", Integer.class, vid);
     return Map.of("rowVersion", db.queryForObject("SELECT row_version FROM submissions WHERE id=?", Integer.class, id), "answeredCount", done, "totalCount", total);
+  }
+
+  static boolean noneSelectedWithOtherOptions(List<?> selectedIds,List<Map<String,Object>> options){
+    if(selectedIds.size()<2)return false;
+    Set<Long> noneIds=new HashSet<>();
+    for(Map<String,Object> option:options){if(Objects.toString(option.get("label"),"").trim().matches("(?i)^none(?:\\b|$).*")&&option.get("id") instanceof Number id)noneIds.add(id.longValue());}
+    return selectedIds.stream().filter(Number.class::isInstance).map(Number.class::cast).map(Number::longValue).anyMatch(noneIds::contains);
   }
 
   void validateAnswer(String type,Map<String,Object> v,Map<String,Object> c,String text,BigDecimal n,Date d,String remarks,boolean hasValue){
