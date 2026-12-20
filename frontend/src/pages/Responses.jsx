@@ -3,16 +3,18 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import { api, msg } from '../api';
 import { AdminBar, DD, fmt, FormBar, toast } from '../components.jsx';
 import TableScroll from '../components/TableScroll.jsx';
+import Insights from './Insights.jsx';
 
 export function Responses() {
   const { id } = useParams();
   const nav = useNavigate();
   const [d, setD] = useState(null);
-  const [tab,setTab]=useState('respondents'),[summary,setSummary]=useState(null),[scores,setScores]=useState(null),[section,setSection]=useState('all'),[sectionOptions,setSectionOptions]=useState([]),[expanded,setExpanded]=useState(null),[answers,setAnswers]=useState({}),[versionId,setVersionId]=useState(''),[respondentVersion,setRespondentVersion]=useState('all');
+  const [tab,setTab]=useState('respondents'),[summary,setSummary]=useState(null),[section,setSection]=useState('all'),[sectionOptions,setSectionOptions]=useState([]),[expanded,setExpanded]=useState(null),[answers,setAnswers]=useState({}),[versionId,setVersionId]=useState(''),[respondentVersion,setRespondentVersion]=useState('all');
   useEffect(() => { api.get(`/forms/${id}/responses`).then((r) => {setD(r.data);setVersionId(String(r.data.currentVersionId));}).catch((e) => toast(msg(e))); }, [id]);
-  useEffect(()=>{if(tab==='questions'&&versionId)api.get(`/forms/${id}/questions/summary`,{params:{versionId,...(section==='all'?{}:{sectionId:section})}}).then(r=>{setSummary(r.data);if(section==='all')setSectionOptions(Array.from(new Map(r.data.filter(q=>q.sectionId).map(q=>[String(q.sectionId),{value:String(q.sectionId),label:`${q.sectionCode ? q.sectionCode+' · ' : ''}${q.sectionName}`}])).values()));}).catch(e=>toast(msg(e)));if(tab==='scores'&&versionId)api.get(`/forms/${id}/scores`,{params:{versionId}}).then(r=>setScores(r.data)).catch(e=>toast(msg(e)));},[id,tab,section,versionId]);
+  useEffect(()=>{if(tab==='questions'&&versionId)api.get(`/forms/${id}/questions/summary`,{params:{versionId,...(section==='all'?{}:{sectionId:section})}}).then(r=>{setSummary(r.data);if(section==='all')setSectionOptions(Array.from(new Map(r.data.filter(q=>q.sectionId).map(q=>[String(q.sectionId),{value:String(q.sectionId),label:`${q.sectionCode ? q.sectionCode+' · ' : ''}${q.sectionName}`}])).values()));}).catch(e=>toast(msg(e)));},[id,tab,section,versionId]);
   const downloadAll=async(format)=>{try{const r=await api.get(`/forms/${id}/export`,{params:{format,...(format==='wide'&&versionId?{versionId}:{})},responseType:'blob'});const a=document.createElement('a');a.href=URL.createObjectURL(r.data);a.download=`form-${id}-responses-${format}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('CSV download started');}catch(e){toast(msg(e));}};
   const toggleQuestion=async(qid)=>{if(expanded===qid){setExpanded(null);return;}setExpanded(qid);if(!answers[qid])try{const r=await api.get(`/forms/${id}/questions/${qid}/answers`,{params:{versionId}});setAnswers(x=>({...x,[qid]:r.data}));}catch(e){toast(msg(e));}};
+  const openQuestion=async(qid)=>{setTab('questions');setSection('all');setSummary(null);setExpanded(qid);if(!answers[qid])try{const r=await api.get(`/forms/${id}/questions/${qid}/answers`,{params:{versionId}});setAnswers(x=>({...x,[qid]:r.data}));}catch(e){toast(msg(e));}};
   const fileName=(format)=>downloadAll(format);
   const respondentRows=d?.respondents.filter(r=>respondentVersion==='all'||String(r.versionId)===respondentVersion)||[];
   return (
@@ -21,9 +23,9 @@ export function Responses() {
       <FormBar id={id} active="responses" title={d?.form?.title} version={d?.form?.versionNo}
         actions={<><span className="eyebrow form-context-meta">Step 3 of 3</span><button className="link-btn" onClick={()=>fileName('wide')}>Export wide ↓</button><button className="link-btn" onClick={()=>fileName('long')}>Export long ↓</button></>} />
       <div className="page">
-        <div className="toolbar responses-toolbar"><div className="seg-tabs"><button className={tab==='respondents'?'is-active':''} onClick={()=>setTab('respondents')}>Respondents</button><button className={tab==='questions'?'is-active':''} onClick={()=>setTab('questions')}>By question</button><button className={tab==='scores'?'is-active':''} onClick={()=>setTab('scores')}>Scores</button></div></div>
+        <div className="toolbar responses-toolbar"><div className="seg-tabs"><button className={tab==='respondents'?'is-active':''} onClick={()=>setTab('respondents')}>Respondents</button><button className={tab==='questions'?'is-active':''} onClick={()=>setTab('questions')}>By question</button><button className={tab==='insights'?'is-active':''} onClick={()=>setTab('insights')}>Insights</button></div></div>
         {tab==='respondents'&&d&&<div className="responses-filter"><span className="eyebrow">Respondent version</span><DD value={respondentVersion} items={[{value:'all',label:'All versions'},...d.versions.map(v=>({value:String(v.id),label:`v${v.versionNo} · ${v.status.toLowerCase()}`}))]} onChange={setRespondentVersion}/></div>}
-        {tab!=='respondents'&&d&&<div className="responses-filter"><span className="eyebrow">Form version</span><DD value={versionId} items={d.versions.map(v=>({value:String(v.id),label:`v${v.versionNo} · ${v.status.toLowerCase()}`}))} onChange={v=>{setVersionId(v);setSection('all');setSummary(null);setScores(null);setExpanded(null);setAnswers({});}}/></div>}
+        {tab!=='respondents'&&d&&<div className="responses-filter"><span className="eyebrow">Form version</span><DD value={versionId} items={d.versions.map(v=>({value:String(v.id),label:`v${v.versionNo} · ${v.status.toLowerCase()}`}))} onChange={v=>{setVersionId(v);setSection('all');setSummary(null);setExpanded(null);setAnswers({});}}/></div>}
         {tab==='respondents'&&<>
         <TableScroll label="Responses by respondent" pinFirst><table className="table">
           <thead><tr><th>Respondent</th><th>Status</th><th>Progress</th><th>Score</th><th>Submitted</th><th></th></tr></thead>
@@ -51,15 +53,15 @@ export function Responses() {
                 {!summary && <tr><td colSpan={4} className="muted">Loading</td></tr>}
                 {summary?.map(q => <Fragment key={q.questionId}>
                   <tr className="is-click" onClick={() => toggleQuestion(q.questionId)}>
-                    <td className="table-prose">{q.externalId || `Q${q.questionId}`} ? {q.text}</td>
+                    <td className="table-prose">{q.externalId || `Q${q.questionId}`} · {q.text}</td>
                     <td className="num">{q.answeredCount}</td>
                     <td className="table-prose">{q.distribution?.length ? <>
                       <div className="stack-bar">{q.distribution.map((x, i) => <span key={x.label}
                         className={`stack-bar__seg ${i === 0 ? 'stack-bar__seg--ok' : 'stack-bar__seg--warn'}`}
                         style={{ width: x.pct + '%' }} title={`${x.label}: ${x.count}`} />)}</div>
-                      <span className="muted">{q.distribution.map(x => `${x.label} ${x.count}`).join(' ? ')}</span>
-                    </> : '?'}</td>
-                    <td className="num">{q.avgScore ?? '?'}</td>
+                      <span className="muted">{q.distribution.map(x => `${x.label} ${x.count}`).join(' · ')}</span>
+                    </> : '—'}</td>
+                    <td className="num">{q.avgScore ?? '—'}</td>
                   </tr>
                   {expanded === q.questionId && <tr><td colSpan={4}>
                     <TableScroll label="Individual answers" pinFirst>
@@ -70,8 +72,8 @@ export function Responses() {
                           : answers[q.questionId].map(a => <tr key={a.submissionId}>
                             <td><span className="table-identity" title={a.name}>{a.name}</span><span className="muted mono table-identity" title={a.email}>{a.email}</span></td>
                             <td>{a.status}</td>
-                            <td className="table-prose">{a.answerText ?? '?'}</td>
-                            <td>{a.score ?? '?'}</td>
+                            <td className="table-prose">{a.answerText ?? '—'}</td>
+                            <td>{a.score ?? '—'}</td>
                             <td className="table-prose">{a.remarks ?? ''}</td>
                           </tr>)}</tbody>
                       </table>
@@ -82,7 +84,7 @@ export function Responses() {
             </table>
           </TableScroll>
         </>}
-        {tab==='scores'&&<div className="scores-view">{!scores?<p className="muted">Loading</p>:<><div className="kv"><div><span className="eyebrow">Overall</span><b>{scores.overall??'—'}</b></div><div><span className="eyebrow">Target</span><b>{scores.target}</b></div></div>{scores.sections.map(s=><section key={s.id}><h3 className="eyebrow rule-title">{s.code} · {s.name}</h3>{s.dimensions.map(x=>{const pos=x.score==null?null:Math.max(0,Math.min(100,((x.score-1)/8)*100));const target=Math.max(0,Math.min(100,((scores.target-1)/8)*100));const color=x.score==null?'':x.score>=scores.target?'':x.score>=scores.target-1?' score-dot--warn':' score-dot--bad';return <div className="score-row" key={x.id}><span>{x.name}<br/><span className="muted">{x.scoredQuestions} scored questions</span></span><div className="score-track"><i className="score-target" style={{left:target+'%'}}/>{pos!==null&&<i className={'score-dot'+color} style={{left:pos+'%'}}/>}</div><b className="mono">{x.score??'—'}</b></div>})}</section>)}<div className="heat-strip"><h3 className="eyebrow rule-title">Question scores</h3>{scores.heat.map(x=><div className="heat-row" key={x.questionId}><span className="mono">{x.externalId||`Q${x.questionId}`}</span><div className="heat-row__cells"><i className="heat-cell" title={x.avgScore==null?'Unscored':`Average ${x.avgScore}`} style={x.avgScore==null?{}:{backgroundColor:x.avgScore>=scores.target?'var(--c-accent)':x.avgScore>=scores.target-1?'var(--c-warn)':'var(--c-bad)'}}/></div></div>)}</div></>}</div>}
+        {d&&versionId&&<div hidden={tab!=='insights'}><Insights formId={id} versionId={versionId} onOpenQuestion={openQuestion}/></div>}
       </div>
     </>
   );

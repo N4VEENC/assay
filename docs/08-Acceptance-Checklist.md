@@ -35,10 +35,10 @@
 23. All 15 types render and validate per docs/07. Import accepts `Scale N-M` ranges from 1 through 9 with a label for every value; all numeric and configured special scale answers appear horizontally with labels above round clickable controls, and only numeric answers contribute to scores. Two tabs saving the same submission produce a 409 toast, not data loss.
 
 ## Phase 9: responses
-24. With two submitted respondents, the Respondents table, per-person view, By question expansion and Scores all match the database.
-25. The dot on a score row sits at `(score - 1) / 8`; target line at `(target - 1) / 8`; imported scales from 1–9 stay within the track and colors follow the rule in docs/07.
+24. With two submitted respondents, the Respondents table, per-person view, By question expansion and Insights match the database.
+25. Insights section and dimension tracks use the reported scale range; imported scales from 1–9 stay within the track and colors follow the rule in docs/07.
 26. Wide, long and per-person CSVs open in Excel with correct accents, quoting and a leading `'` on cells beginning with `=`; numeric SCALE answers include their configured label alongside the number in every export format.
-   - An autosaved draft appears as In progress with a null score and becomes Incomplete at expiry. Direct detail and per-person export requests return 404 while it is a draft. By question, Scores, and both bulk exports include submitted responses only.
+   - An autosaved draft appears as In progress with a null score and becomes Incomplete at expiry. Direct detail and per-person export requests return 404 while it is a draft. By question, Insights, and both bulk exports include submitted responses only.
 
 ## Phase 10 and final
 27. Empty, loading and error states from docs/03 exist.
@@ -62,3 +62,25 @@
 35. Respondent CSV import accepts documented name/email header aliases and ignores unrelated columns; reports header and row validation errors together with row and column; reports in-file duplicates separately from existing accounts; creates no accounts when any error exists; and on success returns to a table filtered to the imported active accounts, with temporary passwords masked, copyable and expiring at the selected expiry or 7 days after creation if omitted.
 36. The Audience tab opens a full-width workspace with searchable available and selected respondent lists, independent scrolling, Add and Remove actions, selected counts, and new selections at the top. Saving replaces the assignment list; an empty selection leaves the form unrestricted. Unsaved changes are identified and confirmed before leaving. The Publish drawer links to Audience and keeps dates and link actions.
 37. The Sections label matches the active section strip in type size and tracking. Section code/name and counts remain aligned in the sidebar. Review aligns section names, completion tracks and counts in columns. Each top progress segment shows its section and progress on hover and opens that section on click.
+
+## Phase 11: Insights
+1. The Responses page has Respondents, By question and Insights tabs. The version dropdown applies to Insights.
+2. Insights uses only submitted responses of the selected version. A draft does not change any number.
+3. Overview shows submitted, completion, overall and target; overall matches pooled scoring for the selected version.
+4. SCALE details show mean, distribution and counts using the question's configured range, including 1–4 and 1–9.
+5. Don't know and N/A are excluded from means and shown as separate counts.
+6. MULTI details show per-option count and rate, ranked, with average options per respondent; rates can sum above 100%.
+7. Flags follow the configured rules, including boundary values.
+8. Every flag shows evidence; displayed percentages include their count denominator.
+9. Findings buttons show counts, filter questions, and can be cleared.
+10. Priority links open the matching question in By question.
+11. Section and dimension scores show a dash when unscored. Dimension rows show question mean range.
+12. A non-owner admin receives 404 and a respondent receives 403 from both Insights endpoints.
+13. Questions summary returns MULTI distributions; scoring tracks use the form's configured range.
+14. Responses UI contains no stray `?` where `·` or `—` belongs.
+15. Insights CSV contains the hierarchy and prefixes formula-leading cells with a single quote.
+16. Below the minimum respondent count, the notice appears and flags show Low sample.
+17. Insights runs a fixed number of repository queries regardless of question count.
+18. Repeated analysis of identical input returns identical output.
+19. A form with a different scale range and structure works without code changes.
+20. Backend tests and frontend production build pass.

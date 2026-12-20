@@ -41,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityRulesTest {
   @Autowired MockMvc mvc;
   @MockBean JdbcTemplate db;
+  @MockBean InsightsService insightsService;
   @MockBean RespondentAssessmentService respondentAssessments;
   @MockBean RespondentAdminService respondentAdmin;
   @MockBean Importer importer;

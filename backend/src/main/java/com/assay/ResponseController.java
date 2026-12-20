@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +30,24 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/forms/{fid}")
 class ResponseController {
   final JdbcTemplate db;
-  ResponseController(JdbcTemplate db) { this.db = db; }
+  final InsightsService insights;
+  @Autowired ResponseController(JdbcTemplate db, InsightsService insights) { this.db = db; this.insights = insights; }
+  ResponseController(JdbcTemplate db) { this(db, null); }
+
+  @GetMapping("/insights")
+  Map<String,Object> insights(@PathVariable long fid, @RequestParam(required=false) Long versionId, Authentication a) {
+    return insights.insights(fid, versionId, a);
+  }
+
+  @GetMapping(value="/insights/export", produces="text/csv; charset=UTF-8")
+  ResponseEntity<byte[]> exportInsights(@PathVariable long fid, @RequestParam(required=false) Long versionId, Authentication a) {
+    Map<String,Object> result = insights.insights(fid, versionId, a);
+    @SuppressWarnings("unchecked") Map<String,Object> header = (Map<String,Object>) result.get("header");
+    String filename = "insights-form-" + fid + "-v" + header.get("versionNo") + ".csv";
+    byte[] body = insights.exportCsv(result).getBytes(StandardCharsets.UTF_8);
+    return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+        .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8")).body(body);
+  }
 
   @GetMapping("/responses")
   Map<String, Object> responses(@PathVariable long fid, Authentication a) {
@@ -120,12 +138,100 @@ class ResponseController {
     return Map.of("submission", sub, "sections", new ArrayList<>(secs.values()));
   }
 
-  @GetMapping("/questions/summary") List<Map<String,Object>> summary(@PathVariable long fid,@RequestParam(required=false) String sectionId,@RequestParam(required=false) Long versionId,Authentication a){
-    Util.ownIncludingArchived(db,fid,a);long vid=selectedVersion(fid,versionId);String base="SELECT q.id AS questionId,q.external_id AS externalId,s.id AS sectionId,s.code AS sectionCode,s.name AS sectionName,d.name AS dimensionName,q.question_text AS text,q.question_type AS type,q.config_json AS config FROM questions q JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id WHERE q.version_id=?";List<Map<String,Object>> qs;
-    if(sectionId==null||sectionId.isBlank())qs=db.queryForList(base+" ORDER BY s.sort_order,q.sort_order",vid);else{try{qs=db.queryForList(base+" AND s.id=? ORDER BY s.sort_order,q.sort_order",vid,Long.parseLong(sectionId));}catch(NumberFormatException ex){qs=db.queryForList(base+" AND s.code=? ORDER BY s.sort_order,q.sort_order",vid,sectionId);}}List<Map<String,Object>> out=new ArrayList<>();
-    for(Map<String,Object> q:qs){long qid=((Number)q.get("questionId")).longValue();String questionType=(String)q.get("type");List<Map<String,Object>> as=db.queryForList("SELECT a.id,a.selected_option_id,a.value_text,a.value_number,a.value_date,o.label,o.score,o.is_na FROM answers a JOIN submissions s ON s.id=a.submission_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE s.form_id=? AND s.version_id=? AND s.status='SUBMITTED' AND a.question_id=? AND (a.selected_option_id IS NOT NULL OR a.value_text IS NOT NULL OR a.value_number IS NOT NULL OR a.value_date IS NOT NULL OR EXISTS(SELECT 1 FROM answer_options ao WHERE ao.answer_id=a.id))",fid,vid,qid);Map<String,Integer> counts=new LinkedHashMap<>();double sum=0;int scored=0;Map<String,Object> config=Util.jsonMap(q.get("config"));Map<String,Object> scaleLabels=config==null?null:Util.jsonMap(config.get("labels"));if(scaleLabels==null)scaleLabels=Map.of();List<?> specialOptions=config!=null&&config.get("specialOptions") instanceof List<?> list?list:List.of();for(Map<String,Object>x:as){if(x.get("selected_option_id")!=null){String label=Objects.toString(x.get("label"),"");counts.merge(label,1,Integer::sum);if(x.get("score")!=null&&!Boolean.TRUE.equals(x.get("is_na"))){sum+=((Number)x.get("score")).doubleValue();scored++;}}else if(x.get("value_number")!=null){String numeric=new BigDecimal(x.get("value_number").toString()).stripTrailingZeros().toPlainString();counts.merge(Objects.toString(scaleLabels.get(numeric),numeric),1,Integer::sum);if("SCALE".equals(questionType)){sum+=((Number)x.get("value_number")).doubleValue();scored++;}}else if(x.get("value_text")!=null){String value=Objects.toString(x.get("value_text"),"");String label=specialOptions.stream().filter(Map.class::isInstance).map(Map.class::cast).filter(option->value.equals(option.get("value"))).map(option->Objects.toString(option.get("label"),value)).findFirst().orElse(value.equals("DONT_KNOW")?"Don't know":value.equals("NOT_APPLICABLE")?"N/A":value);counts.merge(label,1,Integer::sum);}}
-      String type=(String)q.get("type");boolean textType=List.of("SHORT","LONG","EMAIL","NUMBER","DATE","TIME").contains(type);List<Map<String,Object>> dist=textType?null:counts.entrySet().stream().map(e->Map.<String,Object>of("label",e.getKey(),"count",e.getValue(),"pct",as.isEmpty()?0:Math.round(e.getValue()*10000.0/as.size())/100.0)).toList();q.put("answeredCount",as.size());q.put("distribution",dist);q.put("avgScore",scored==0?null:Math.round(sum*100.0/scored)/100.0);out.add(q);
-    }return out;
+  @GetMapping("/questions/summary")
+  List<Map<String,Object>> summary(@PathVariable long fid, @RequestParam(required=false) String sectionId,
+      @RequestParam(required=false) Long versionId, Authentication a) {
+    Util.ownIncludingArchived(db, fid, a);
+    long vid = selectedVersion(fid, versionId);
+    String base = "SELECT q.id AS questionId,q.external_id AS externalId,s.id AS sectionId,s.code AS sectionCode,s.name AS sectionName,d.name AS dimensionName,q.question_text AS text,q.question_type AS type,q.config_json AS config FROM questions q JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id WHERE q.version_id=?";
+    List<Map<String,Object>> qs;
+    if (sectionId == null || sectionId.isBlank()) {
+      qs = db.queryForList(base + " ORDER BY s.sort_order,q.sort_order", vid);
+    } else {
+      try {
+        qs = db.queryForList(base + " AND s.id=? ORDER BY s.sort_order,q.sort_order", vid, Long.parseLong(sectionId));
+      } catch (NumberFormatException ex) {
+        qs = db.queryForList(base + " AND s.code=? ORDER BY s.sort_order,q.sort_order", vid, sectionId);
+      }
+    }
+
+    Map<Long,List<Map<String,Object>>> multiOptions = new HashMap<>();
+    List<Map<String,Object>> groupedMulti = db.queryForList(
+        "SELECT a.question_id AS questionId,o.label AS label,COUNT(*) AS optionCount "
+        + "FROM answer_options ao JOIN answers a ON a.id=ao.answer_id "
+        + "JOIN submissions sub ON sub.id=a.submission_id "
+        + "JOIN question_options o ON o.id=ao.option_id "
+        + "WHERE sub.form_id=? AND sub.version_id=? AND sub.status='SUBMITTED' "
+        + "GROUP BY a.question_id,ao.option_id,o.label,o.sort_order ORDER BY a.question_id,o.sort_order", fid, vid);
+    for (Map<String,Object> row : groupedMulti) {
+      long qid = ((Number) row.get("questionId")).longValue();
+      multiOptions.computeIfAbsent(qid, ignored -> new ArrayList<>()).add(row);
+    }
+
+    List<Map<String,Object>> out = new ArrayList<>();
+    for (Map<String,Object> q : qs) {
+      long qid = ((Number) q.get("questionId")).longValue();
+      String questionType = (String) q.get("type");
+      List<Map<String,Object>> as = db.queryForList(
+          "SELECT a.id,a.selected_option_id,a.value_text,a.value_number,a.value_date,o.label,o.score,o.is_na "
+          + "FROM answers a JOIN submissions s ON s.id=a.submission_id LEFT JOIN question_options o ON o.id=a.selected_option_id "
+          + "WHERE s.form_id=? AND s.version_id=? AND s.status='SUBMITTED' AND a.question_id=? "
+          + "AND (a.selected_option_id IS NOT NULL OR a.value_text IS NOT NULL OR a.value_number IS NOT NULL OR a.value_date IS NOT NULL OR EXISTS(SELECT 1 FROM answer_options ao WHERE ao.answer_id=a.id))",
+          fid, vid, qid);
+      Map<String,Integer> counts = new LinkedHashMap<>();
+      double sum = 0;
+      int scored = 0;
+      Map<String,Object> config = Util.jsonMap(q.get("config"));
+      Map<String,Object> scaleLabels = config == null ? null : Util.jsonMap(config.get("labels"));
+      if (scaleLabels == null) scaleLabels = Map.of();
+      List<?> specialOptions = config != null && config.get("specialOptions") instanceof List<?> list ? list : List.of();
+      for (Map<String,Object> x : as) {
+        if (x.get("selected_option_id") != null) {
+          String label = Objects.toString(x.get("label"), "");
+          counts.merge(label, 1, Integer::sum);
+          if (x.get("score") != null && !Boolean.TRUE.equals(x.get("is_na"))) {
+            sum += ((Number) x.get("score")).doubleValue();
+            scored++;
+          }
+        } else if (x.get("value_number") != null) {
+          String numeric = new BigDecimal(x.get("value_number").toString()).stripTrailingZeros().toPlainString();
+          counts.merge(Objects.toString(scaleLabels.get(numeric), numeric), 1, Integer::sum);
+          if ("SCALE".equals(questionType)) {
+            sum += ((Number) x.get("value_number")).doubleValue();
+            scored++;
+          }
+        } else if (x.get("value_text") != null) {
+          String value = Objects.toString(x.get("value_text"), "");
+          String label = specialOptions.stream().filter(Map.class::isInstance).map(Map.class::cast)
+              .filter(option -> value.equals(option.get("value")))
+              .map(option -> Objects.toString(option.get("label"), value)).findFirst()
+              .orElse(value.equals("DONT_KNOW") ? "Don't know" : value.equals("NOT_APPLICABLE") ? "N/A" : value);
+          counts.merge(label, 1, Integer::sum);
+        }
+      }
+      boolean textType = List.of("SHORT", "LONG", "EMAIL", "NUMBER", "DATE", "TIME").contains(questionType);
+      List<Map<String,Object>> dist;
+      if ("MULTI".equals(questionType)) {
+        dist = multiOptions.getOrDefault(qid, List.of()).stream().map(option -> {
+          int count = ((Number) option.get("optionCount")).intValue();
+          Map<String,Object> item = new LinkedHashMap<>();
+          item.put("label", option.get("label"));
+          item.put("count", count);
+          item.put("pct", as.isEmpty() ? 0 : Math.round(count * 10000.0 / as.size()) / 100.0);
+          return item;
+        }).toList();
+      } else if (textType) {
+        dist = null;
+      } else {
+        dist = counts.entrySet().stream().map(entry -> Map.<String,Object>of("label", entry.getKey(),
+            "count", entry.getValue(), "pct", as.isEmpty() ? 0 : Math.round(entry.getValue() * 10000.0 / as.size()) / 100.0)).toList();
+      }
+      q.put("answeredCount", as.size());
+      q.put("distribution", dist);
+      q.put("avgScore", scored == 0 ? null : Math.round(sum * 100.0 / scored) / 100.0);
+      out.add(q);
+    }
+    return out;
   }
 
   @GetMapping("/questions/{qid}/answers") List<Map<String,Object>> questionAnswers(@PathVariable long fid,@PathVariable long qid,@RequestParam(required=false) Long versionId,Authentication a){
@@ -133,12 +239,86 @@ class ResponseController {
     for(Map<String,Object> sub:subs){long sid=((Number)sub.get("submissionId")).longValue();List<Map<String,Object>> aa=db.queryForList("SELECT id,selected_option_id,value_text,value_number,value_date,remarks FROM answers WHERE submission_id=? AND question_id=?",sid,qid);Map<String,Object> row=new LinkedHashMap<>(sub);boolean answered=!aa.isEmpty()&&hasValue(aa.get(0));row.put("answerText",answered?answerText(aa.get(0),type,config):null);row.put("score",answered?score(aa.get(0),type):null);row.put("remarks",aa.isEmpty()?null:aa.get(0).get("remarks"));out.add(row);}return out;
   }
 
-  @GetMapping("/scores") Map<String,Object> scores(@PathVariable long fid,@RequestParam(required=false) Long versionId,Authentication a){
-    Util.ownIncludingArchived(db,fid,a);long vid=selectedVersion(fid,versionId);Map<String,Object> ver=db.queryForMap("SELECT settings_json FROM form_versions WHERE id=?",vid);double target=3.0;try{Object val=new com.fasterxml.jackson.databind.ObjectMapper().readValue(String.valueOf(ver.get("settings_json")),Map.class).get("target");if(val instanceof Number n)target=n.doubleValue();}catch(Exception ignored){}
-    List<Map<String,Object>> qs=db.queryForList("SELECT q.id AS questionId,q.external_id AS externalId,q.section_id AS sectionId,s.code,s.name AS sectionName,q.dimension_id AS dimensionId,d.name AS dimensionName FROM questions q JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id WHERE q.version_id=? ORDER BY s.sort_order,d.sort_order,q.sort_order",vid);Map<Long,List<Double>> byQ=new HashMap<>(),byDim=new HashMap<>(),bySec=new HashMap<>();
-    for(Map<String,Object>q:qs){long qid=((Number)q.get("questionId")).longValue(),did=((Number)q.get("dimensionId")).longValue(),sid=((Number)q.get("sectionId")).longValue();List<Map<String,Object>> vals=db.queryForList("SELECT CASE WHEN q.question_type='SCALE' THEN a.value_number ELSE o.score END AS score FROM answers a JOIN questions q ON q.id=a.question_id JOIN submissions sub ON sub.id=a.submission_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE sub.form_id=? AND sub.version_id=? AND sub.status='SUBMITTED' AND a.question_id=? AND ((q.question_type='SCALE' AND a.value_number IS NOT NULL) OR (o.score IS NOT NULL AND o.is_na=0))",fid,vid,qid);for(Map<String,Object>x:vals){double n=((Number)x.get("score")).doubleValue();byQ.computeIfAbsent(qid,k->new ArrayList<>()).add(n);byDim.computeIfAbsent(did,k->new ArrayList<>()).add(n);bySec.computeIfAbsent(sid,k->new ArrayList<>()).add(n);}}
-    List<Map<String,Object>> sections=new ArrayList<>();Set<Long> seen=new HashSet<>();for(Map<String,Object>q:qs){long sid=((Number)q.get("sectionId")).longValue();if(!seen.add(sid))continue;List<Map<String,Object>> dims=new ArrayList<>();Set<Long> sd=new HashSet<>();for(Map<String,Object>x:qs)if(((Number)x.get("sectionId")).longValue()==sid){long did=((Number)x.get("dimensionId")).longValue();if(sd.add(did)){Map<String,Object> dm=new LinkedHashMap<>();dm.put("id",did);dm.put("name",x.get("dimensionName"));dm.put("score",avg(byDim.get(did)));dm.put("scoredQuestions",(int)qs.stream().filter(t->((Number)t.get("dimensionId")).longValue()==did&&byQ.containsKey(((Number)t.get("questionId")).longValue())).count());dims.add(dm);}}Map<String,Object> sec=new LinkedHashMap<>();sec.put("id",sid);sec.put("code",q.get("code"));sec.put("name",q.get("sectionName"));sec.put("score",avg(bySec.get(sid)));sec.put("dimensions",dims);sections.add(sec);}
-    List<Double> all=byQ.values().stream().flatMap(List::stream).toList();List<Map<String,Object>> heat=qs.stream().map(q->{Map<String,Object> h=new LinkedHashMap<>();h.put("questionId",q.get("questionId"));h.put("externalId",q.get("externalId"));h.put("sectionId",q.get("sectionId"));h.put("avgScore",avg(byQ.get(((Number)q.get("questionId")).longValue())));return h;}).toList();Map<String,Object> result=new LinkedHashMap<>();result.put("target",target);result.put("overall",avg(all));result.put("sections",sections);result.put("heat",heat);return result;
+  @GetMapping("/scores")
+  Map<String,Object> scores(@PathVariable long fid, @RequestParam(required=false) Long versionId, Authentication a) {
+    Util.ownIncludingArchived(db, fid, a);
+    long vid = selectedVersion(fid, versionId);
+    Map<String,Object> ver = db.queryForMap("SELECT settings_json FROM form_versions WHERE id=?", vid);
+    double target = 3.0;
+    try {
+      Object value = new com.fasterxml.jackson.databind.ObjectMapper().readValue(String.valueOf(ver.get("settings_json")), Map.class).get("target");
+      if (value instanceof Number n) target = n.doubleValue();
+    } catch (Exception ignored) { }
+    List<Map<String,Object>> qs = db.queryForList(
+        "SELECT q.id AS questionId,q.external_id AS externalId,q.section_id AS sectionId,s.code,s.name AS sectionName,q.dimension_id AS dimensionId,d.name AS dimensionName,q.question_type AS questionType,q.config_json AS config "
+        + "FROM questions q JOIN sections s ON s.id=q.section_id JOIN dimensions d ON d.id=q.dimension_id WHERE q.version_id=? ORDER BY s.sort_order,d.sort_order,q.sort_order", vid);
+    Map<Long,List<Double>> byQ = new HashMap<>(), byDim = new HashMap<>(), bySec = new HashMap<>();
+    Integer scaleMin = null;
+    Integer scaleMax = null;
+    for (Map<String,Object> q : qs) {
+      long qid = ((Number) q.get("questionId")).longValue();
+      long did = ((Number) q.get("dimensionId")).longValue();
+      long sid = ((Number) q.get("sectionId")).longValue();
+      List<Map<String,Object>> vals = db.queryForList(
+          "SELECT CASE WHEN q.question_type='SCALE' THEN a.value_number ELSE o.score END AS score FROM answers a JOIN questions q ON q.id=a.question_id JOIN submissions sub ON sub.id=a.submission_id LEFT JOIN question_options o ON o.id=a.selected_option_id WHERE sub.form_id=? AND sub.version_id=? AND sub.status='SUBMITTED' AND a.question_id=? AND ((q.question_type='SCALE' AND a.value_number IS NOT NULL) OR (o.score IS NOT NULL AND o.is_na=0))",
+          fid, vid, qid);
+      for (Map<String,Object> value : vals) {
+        double n = ((Number) value.get("score")).doubleValue();
+        byQ.computeIfAbsent(qid, ignored -> new ArrayList<>()).add(n);
+        byDim.computeIfAbsent(did, ignored -> new ArrayList<>()).add(n);
+        bySec.computeIfAbsent(sid, ignored -> new ArrayList<>()).add(n);
+      }
+      if (!vals.isEmpty() && "SCALE".equals(q.get("questionType"))) {
+        Map<String,Object> config = Util.jsonMap(q.get("config"));
+        if (config != null) {
+          if (config.get("min") instanceof Number min) scaleMin = scaleMin == null ? min.intValue() : Math.min(scaleMin, min.intValue());
+          if (config.get("max") instanceof Number max) scaleMax = scaleMax == null ? max.intValue() : Math.max(scaleMax, max.intValue());
+        }
+      }
+    }
+    List<Map<String,Object>> sections = new ArrayList<>();
+    Set<Long> seen = new HashSet<>();
+    for (Map<String,Object> q : qs) {
+      long sid = ((Number) q.get("sectionId")).longValue();
+      if (!seen.add(sid)) continue;
+      List<Map<String,Object>> dims = new ArrayList<>();
+      Set<Long> seenDimensions = new HashSet<>();
+      for (Map<String,Object> x : qs) if (((Number) x.get("sectionId")).longValue() == sid) {
+        long did = ((Number) x.get("dimensionId")).longValue();
+        if (seenDimensions.add(did)) {
+          Map<String,Object> dimension = new LinkedHashMap<>();
+          dimension.put("id", did);
+          dimension.put("name", x.get("dimensionName"));
+          dimension.put("score", avg(byDim.get(did)));
+          dimension.put("scoredQuestions", (int) qs.stream().filter(item -> ((Number) item.get("dimensionId")).longValue() == did && byQ.containsKey(((Number) item.get("questionId")).longValue())).count());
+          dims.add(dimension);
+        }
+      }
+      Map<String,Object> section = new LinkedHashMap<>();
+      section.put("id", sid);
+      section.put("code", q.get("code"));
+      section.put("name", q.get("sectionName"));
+      section.put("score", avg(bySec.get(sid)));
+      section.put("dimensions", dims);
+      sections.add(section);
+    }
+    List<Double> all = byQ.values().stream().flatMap(List::stream).toList();
+    List<Map<String,Object>> heat = qs.stream().map(q -> {
+      Map<String,Object> item = new LinkedHashMap<>();
+      item.put("questionId", q.get("questionId"));
+      item.put("externalId", q.get("externalId"));
+      item.put("sectionId", q.get("sectionId"));
+      item.put("avgScore", avg(byQ.get(((Number) q.get("questionId")).longValue())));
+      return item;
+    }).toList();
+    Map<String,Object> result = new LinkedHashMap<>();
+    result.put("target", target);
+    result.put("overall", avg(all));
+    result.put("scaleMin", scaleMin == null ? 1 : scaleMin);
+    result.put("scaleMax", scaleMax == null ? 4 : scaleMax);
+    result.put("sections", sections);
+    result.put("heat", heat);
+    return result;
   }
 
   @GetMapping(value="/export",produces="text/csv; charset=UTF-8") ResponseEntity<byte[]> export(@PathVariable long fid,@RequestParam String format,@RequestParam(required=false) Long versionId,Authentication a){
@@ -219,6 +399,5 @@ class ResponseController {
   private String specialLabel(Object value){if("DONT_KNOW".equals(value))return "Don't know";if("NOT_APPLICABLE".equals(value))return "N/A";return str(value);}
   private String str(Object v){return v==null?"":v.toString();}
   private boolean hasValue(Map<String,Object>a){if(a.get("selected_option_id")!=null||a.get("value_number")!=null||a.get("value_date")!=null||a.get("value_text")!=null&&!a.get("value_text").toString().isBlank())return true;long aid=((Number)a.get("id")).longValue();Integer n=db.queryForObject("SELECT COUNT(*) FROM answer_options WHERE answer_id=?",Integer.class,aid);return n!=null&&n>0;}
-  private void line(StringBuilder b,List<String> values){b.append(values.stream().map(this::cell).collect(Collectors.joining(","))).append("\r\n");}
-  private String cell(String value){String s=value==null?"":value;if(!s.isEmpty()&&"=+-@".indexOf(s.charAt(0))>=0)s="'"+s;return "\""+s.replace("\"","\"\"")+"\"";}
+  private void line(StringBuilder b,List<String> values){InsightsCsv.line(b, values);}
 }
