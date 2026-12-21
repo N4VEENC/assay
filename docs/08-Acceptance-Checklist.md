@@ -84,3 +84,4 @@
 18. Repeated analysis of identical input returns identical output.
 19. A form with a different scale range and structure works without code changes.
 20. Backend tests and frontend production build pass.
+21. Selecting a section or dimension opens a response-pattern summary with question-level counts; it does not show scores or classify responses as good or bad. Low-sample context is visible, and unsupported/text question types are not represented as analyzed.

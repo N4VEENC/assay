@@ -39,14 +39,14 @@ export default function Login({ role }) {
   };
 
   return (
-    <div className="auth-layout">
+    <div className={`auth-layout${isAdmin ? ' auth-layout--admin-login' : ''}`}>
       <div>
         <div className="brand">assay<i>.</i></div>
         <h1>{isAdmin ? <>Build and review<br />assessments.</> : <>Answer your<br />assessments.</>}</h1>
         <span className="eyebrow">{isAdmin ? 'Assay admin' : 'Assay user'}</span>
       </div>
       <div>
-        <span className="eyebrow">{isAdmin ? 'Admin sign in' : 'User sign in'}</span>
+        {isAdmin ? <div className="login-heading"><span className="eyebrow">Admin sign in</span><Link className="link-btn" to="/respondent/login">User sign in</Link></div> : <span className="eyebrow">User sign in</span>}
         <form className="auth-box" onSubmit={submit}>
           <h2 className="h2">Welcome back</h2>
           <label className="field-label">Email</label>
@@ -55,10 +55,7 @@ export default function Login({ role }) {
           <PasswordField value={form.password} onChange={set('password')} autoComplete="current-password" required />
           <div className="error-text login-error">{error}</div>
           <button className="btn-solid login-submit">Sign in →</button>
-          <p className="login-footer">{isAdmin
-            ? <Link className="link-btn" to="/respondent/login">User sign in</Link>
-            : <span className="muted">Your account must be created by an admin.</span>}
-          </p>
+          {!isAdmin && <p className="login-footer"><span className="muted">Your account must be created by an admin.</span></p>}
         </form>
       </div>
     </div>

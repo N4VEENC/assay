@@ -1,13 +1,83 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, msg } from '../api';
 import { DD, toast } from '../components.jsx';
-import { countLine, countPct, fmt1, onePersonPct, percent } from '../insightsFormat';
+import { countLine, countPct, fmt1, percent } from '../insightsFormat';
 
 const findingOrder = ['GAP', 'STRENGTH', 'SPLIT', 'LOW_CONFIDENCE', 'CONSENSUS', 'NO_CLEAR_STANDARD', 'CHECKBOX_GAP', 'WIDELY_ADOPTED', 'OUTLIER'];
 const findingLabels = { GAP: 'Gap', STRENGTH: 'Strength', SPLIT: 'Split opinion', LOW_CONFIDENCE: 'Low confidence', CONSENSUS: 'Consensus', NO_CLEAR_STANDARD: 'No clear standard', CHECKBOX_GAP: 'Gap (checkbox)', WIDELY_ADOPTED: 'Widely adopted', OUTLIER: 'Outlier' };
 const tone = { GAP: 'bad', CHECKBOX_GAP: 'bad', SPLIT: 'warn', STRENGTH: 'ok', CONSENSUS: 'ok', WIDELY_ADOPTED: 'ok', LOW_CONFIDENCE: 'info', NO_CLEAR_STANDARD: 'info', OUTLIER: 'info' };
 const typeForFilter = (type) => type === 'SCALE' ? 'scale' : type === 'MULTI' ? 'multi' : type === 'NUMBER' ? 'number' : ['SINGLE', 'DROPDOWN', 'YES_NO', 'LIKERT'].includes(type) ? 'single' : 'other';
 const ratio = (value, max) => max > 0 ? Math.max(0, Math.min(100, Number(value || 0) * 100 / max)) : 0;
+const typeLabels = { SCALE: 'Scale', SINGLE: 'Single choice', DROPDOWN: 'Dropdown', YES_NO: 'Yes / No', LIKERT: 'Likert', MULTI: 'Checkboxes', NUMBER: 'Number' };
+
+function questionPattern(question, consensusPct) {
+  if (question.answeredCount === 0) return { kind: 'no-data', label: 'No responses', detail: 'No submitted respondent answered this question.' };
+  if (['SCALE', 'SINGLE', 'DROPDOWN', 'YES_NO', 'LIKERT'].includes(question.type)) {
+    const distribution = (question.distribution || []).filter((item) => item.count > 0)
+      .sort((left, right) => right.count - left.count);
+    if (distribution.length === 0) return { kind: 'no-data', label: 'No response breakdown', detail: `${question.answeredCount} answered; no option counts were returned.` };
+    const top = distribution[0];
+    const second = distribution[1];
+    const topPct = top.count * 100 / question.answeredCount;
+    const secondPct = second ? second.count * 100 / question.answeredCount : 0;
+    const topDetail = `${top.label} · ${countPct(top.count, question.answeredCount)}`;
+    const secondDetail = second ? `${second.label} · ${countPct(second.count, question.answeredCount)}` : null;
+    if (topPct >= consensusPct) return { kind: 'leader', label: 'Clear leading response', detail: topDetail };
+    if (second && topPct >= 25 && secondPct >= 25) return { kind: 'divided', label: 'Responses are divided', detail: [topDetail, secondDetail].join(' · ') };
+    return { kind: 'no-leader', label: 'No clear leading response', detail: [topDetail, secondDetail].filter(Boolean).join(' · ') };
+  }
+  if (question.type === 'MULTI') {
+    const options = (question.options || []).filter((item) => item.count > 0)
+      .sort((left, right) => right.count - left.count);
+    return { kind: 'multi', label: 'Multiple selections', detail: options.length
+      ? `Most selected: ${options.slice(0, 2).map((item) => `${item.label} · ${countPct(item.count, question.answeredCount)}`).join(' · ')}`
+      : 'No options selected.' };
+  }
+  if (question.type === 'NUMBER') {
+    const stats = question.stats || {};
+    const range = stats.min == null || stats.max == null ? 'range unavailable' : `range ${fmt1(stats.min)}–${fmt1(stats.max)}`;
+    return { kind: 'numeric', label: 'Numeric responses', detail: `Median ${fmt1(stats.median)} · ${range} · ${stats.n || 0} values` };
+  }
+  return { kind: 'other', label: typeLabels[question.type] || question.type, detail: `${question.answeredCount} answered.` };
+}
+
+function ResponsePatternDialog({ scope, questions, consensusPct, submitted, smallSample, onClose }) {
+  const dialog = useRef(null);
+  const headingId = 'insight-response-pattern-heading';
+  const patterns = questions.map((question) => ({ question, pattern: questionPattern(question, consensusPct) }));
+  const categorical = patterns.filter(({ question }) => ['SCALE', 'SINGLE', 'DROPDOWN', 'YES_NO', 'LIKERT'].includes(question.type));
+  const leaders = categorical.filter(({ pattern }) => pattern.kind === 'leader').length;
+  const divided = categorical.filter(({ pattern }) => pattern.kind === 'divided').length;
+  const noLeader = categorical.filter(({ pattern }) => pattern.kind === 'no-leader').length;
+  const noData = categorical.filter(({ pattern }) => pattern.kind === 'no-data').length;
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (scope && element && !element.open) element.showModal();
+    else if (!scope && element?.open) element.close();
+  }, [scope]);
+
+  return <dialog ref={dialog} className="admin-record-dialog insight-summary-dialog" aria-labelledby={headingId} onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    {scope && <>
+      <header className="insight-summary-dialog__heading"><div><span className="eyebrow">Response summary</span><h2 id={headingId} className="h3">{scope.title}</h2></div><button type="button" className="link-btn" onClick={onClose}>Close</button></header>
+      <p className="muted insight-summary-dialog__note">Response patterns only. No score or good/bad judgment. Text answers and unsupported question types are not summarized.</p>
+      <p className="muted insight-summary-dialog__coverage">Based on {submitted} submitted respondents · {questions.length} analyzed questions.{smallSample ? ' Small sample; treat patterns with care.' : ''}</p>
+      <section className="insight-summary-rollup" aria-label="Response pattern counts">
+        <h3 className="eyebrow">Single response patterns</h3>
+        <p>{leaders} clear leader · {divided} divided · {noLeader} no clear leader · {noData} no responses <span className="muted">of {categorical.length} scale or choice questions</span></p>
+        <small className="muted">Clear leader: one response has at least {Math.round(consensusPct)}% of answers. Divided: the two most common responses each have at least 25%.</small>
+      </section>
+      <section className="insight-summary-question-list" aria-label="Question response patterns">
+        <h3 className="eyebrow">By question</h3>
+        {patterns.length === 0 ? <p className="muted insight-summary-empty">No analyzed questions in this selection.</p> : patterns.map(({ question, pattern }) => <div className="insight-summary-question" key={question.questionId}>
+          <div className="insight-summary-question__title"><span className="insight-question-item__id">{question.externalId || `Q${question.questionId}`}</span><b>{question.text}</b><small className="muted">{typeLabels[question.type] || question.type}</small></div>
+          <div className={`insight-summary-question__pattern insight-summary-question__pattern--${pattern.kind}`}><b>{pattern.label}</b><span>{pattern.detail}</span></div>
+        </div>)}
+      </section>
+      <div className="insight-summary-dialog__actions"><button type="button" className="link-btn" onClick={onClose}>Close summary</button></div>
+    </>}
+  </dialog>;
+}
 
 function Flags({ flags = [] }) {
   return <span className="insight-flags">{flags.map((flag, index) => <span className={`flag flag--${tone[flag.code] || 'info'}`} key={`${flag.code}-${index}`}>{flag.label}{flag.lowSample ? ' · Low sample' : ''}</span>)}</span>;
@@ -57,6 +127,7 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
   const [selectedDimensionId, setSelectedDimensionId] = useState(null);
   const [selectedQuestionId, setSelectedQuestionId] = useState(null);
   const [selectedOptionKey, setSelectedOptionKey] = useState(null);
+  const [summaryScope, setSummaryScope] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -69,6 +140,7 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
     setSelectedDimensionId(null);
     setSelectedQuestionId(null);
     setSelectedOptionKey(null);
+    setSummaryScope(null);
     api.get(`/forms/${formId}/insights`, { params: { versionId } })
       .then((response) => { if (live) setData(response.data); })
       .catch((error) => { if (live) toast(msg(error)); })
@@ -106,6 +178,19 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
 
   const selectSection = (sectionId) => { setSelectedSectionId(sectionId); setSelectedDimensionId(null); setSelectedQuestionId(null); setSelectedOptionKey(null); };
   const selectDimension = (dimensionId) => { setSelectedDimensionId(dimensionId); setSelectedQuestionId(null); setSelectedOptionKey(null); };
+  const openSummary = () => {
+    if (activeDimension) {
+      setSummaryScope({
+        title: `${activeDimension.name} · Dimension`,
+        questions: questions.filter((question) => String(question.dimensionId) === String(activeDimension.id)),
+      });
+    } else if (activeSection) {
+      setSummaryScope({
+        title: `${activeSection.code ? `${activeSection.code} · ` : ''}${activeSection.name} · Section`,
+        questions: questions.filter((question) => String(question.sectionId) === String(activeSection.id)),
+      });
+    }
+  };
 
   const download = async () => {
     try {
@@ -133,7 +218,6 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
       <div><span className="eyebrow">Target</span><b>{fmt1(overall.target)}</b></div>
       <div><span className="eyebrow">Questions at or above target</span><b>{overall.questionsAtOrAboveTarget} of {overall.scoredQuestions}</b></div>
     </div>
-    <p className="muted insights-context-line">Based on {header.submitted} respondents. One person is {onePersonPct(header.submitted)}.{header.smallSample ? ` Below ${header.minRespondents} respondents. Flags marked Low sample.` : ''}</p>
 
     <section className="insights-block">
       <div className="insights-question-heading"><h2 className="eyebrow rule-title">Findings</h2><button className="link-btn" onClick={download}>Export insights ↓</button></div>
@@ -159,7 +243,7 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
         </aside>
 
         <aside className="insight-question-index" aria-label="Questions in selection">
-          <div className="insight-question-index__heading"><span className="eyebrow">{activeDimension ? activeDimension.name : activeSection ? `${activeSection.code ? `${activeSection.code} · ` : ''}${activeSection.name}` : 'All questions'}</span><b>{middleQuestions.length}</b></div>
+          <div className="insight-question-index__heading"><span className="eyebrow">{activeDimension ? activeDimension.name : activeSection ? `${activeSection.code ? `${activeSection.code} · ` : ''}${activeSection.name}` : 'All questions'}</span><b>{middleQuestions.length}</b>{(activeDimension || activeSection) && <button type="button" className="link-btn insight-summary-trigger" onClick={openSummary}>Summary</button>}</div>
           <div className="insight-question-index__scroll">
             {middleQuestions.length === 0 ? <p className="muted insights-empty">No questions match.</p> : middleQuestions.map((question) => {
               const active = String(activeQuestion?.questionId) === String(question.questionId);
@@ -174,7 +258,7 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
 
         <main className="insight-detail" aria-live="polite">
           {!activeQuestion ? <div className="insight-detail-empty"><h3>Select a question</h3><p className="muted">Choose a question from the middle list to see its evidence and option-level response detail.</p></div> : <>
-            <div className="insight-question-detail-heading"><div><span className="eyebrow">{activeQuestion.externalId || `Q${activeQuestion.questionId}`}</span><h3>{activeQuestion.text}</h3></div><button className="link-btn" onClick={() => onOpenQuestion(activeQuestion.questionId)}>Open responses →</button></div>
+            <div className="insight-question-detail-heading"><div><span className="eyebrow">{activeQuestion.externalId || `Q${activeQuestion.questionId}`}</span><h3 title={activeQuestion.text}>{activeQuestion.text}</h3></div><button className="link-btn" onClick={() => onOpenQuestion(activeQuestion.questionId)}>Open responses →</button></div>
             <div className="insight-question-nav"><button type="button" disabled={!previousQuestion} onClick={() => { if (previousQuestion) { setSelectedQuestionId(previousQuestion.questionId); setSelectedOptionKey(null); } }}>← {previousQuestion ? previousQuestion.externalId || `Q${previousQuestion.questionId}` : 'Previous'}</button><span>{activeIndex + 1} of {middleQuestions.length}</span><button type="button" disabled={!nextQuestion} onClick={() => { if (nextQuestion) { setSelectedQuestionId(nextQuestion.questionId); setSelectedOptionKey(null); } }}>{nextQuestion ? nextQuestion.externalId || `Q${nextQuestion.questionId}` : 'Next'} →</button></div>
             <p className="muted insight-question-detail-meta">{activeQuestion.answeredCount} answered · {activeQuestion.skippedCount} skipped{activeQuestion.score != null ? ` · Score ${fmt1(activeQuestion.score)}` : ''}</p>
             {(activeQuestion.flags || []).map((flag) => <p className="rule-line" key={flag.code}>{findingLabels[flag.code] || flag.label} · {flag.evidence}{flag.lowSample ? ' · Low sample' : ''}</p>)}
@@ -188,5 +272,6 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
         </main>
       </div>}
     </section>
+    <ResponsePatternDialog scope={summaryScope} questions={summaryScope?.questions || []} consensusPct={data.thresholds?.consensusPct ?? 75} submitted={header.submitted} smallSample={header.smallSample} onClose={() => setSummaryScope(null)} />
   </div>;
 }
