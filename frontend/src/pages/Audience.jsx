@@ -116,7 +116,7 @@ export default function Audience() {
   return <>
     <AdminBar active="audience" onNavigate={confirmNavigation} />
     <FormBar id={id} active="audience" title={form?.title} version={form?.versionNo} status={form?.displayStatus} onNavigate={confirmNavigation}
-      actions={<><span className="eyebrow form-context-meta">Step 2 of 3</span><span className="eyebrow form-context-meta">{audienceMode === 'public' ? 'Anyone with link' : `${selected.length} selected`}{dirty ? ' · Unsaved' : ''}</span>{dirty && <button className="link-btn" disabled={saving || loading || readOnly || hasUnresolved} onClick={save}>{saving ? 'Saving…' : 'Save respondents'}</button>}<button className="btn-solid" disabled={saving || loading || readOnly || hasUnresolved} onClick={saveAndPublish}>{saving ? 'Saving…' : 'Save & publish'}</button></>} />
+      actions={<div className="audience-form-actions"><span className="eyebrow form-context-meta">Step 2 of 3</span>{dirty && <button className="link-btn" disabled={saving || loading || readOnly || hasUnresolved} onClick={save}>{saving ? 'Saving…' : 'Save respondents'}</button>}<button className="btn-solid" disabled={saving || loading || readOnly || hasUnresolved} onClick={saveAndPublish}>{saving ? 'Saving…' : 'Save & publish'}</button></div>} />
     <main className="page audience-page">
       <div className="audience-access">
         <div>
@@ -127,13 +127,13 @@ export default function Audience() {
           </div>
         </div>
         <p className="audience-access__summary" role="status">
-          {audienceMode === 'public' ? 'Anyone in the system can open this form with the link.' : selected.length === 0 ? 'No respondents selected yet.' : `${selected.length} ${selected.length === 1 ? 'respondent' : 'respondents'} will be invited.`}
+          {audienceMode === 'public' ? 'Anyone in the system can open this form with the link.' : selected.length === 0 ? 'No respondents selected yet.' : `${selected.length} ${selected.length === 1 ? 'respondent' : 'respondents'} will be invited.`}{dirty ? ' · Unsaved changes' : ''}
         </p>
       </div>
       {readOnly && <p className="muted audience-notice">Archived forms cannot be changed.</p>}
       {hasUnresolved && <p className="error-text audience-notice">Remove accounts that are no longer active before saving.</p>}
       {error && <p className="error-text audience-notice" role="alert">{error}</p>}
-      {loading ? <p className="muted audience-state">Loading respondents…</p> : error ? <button className="link-btn" onClick={load}>Try again</button> : audienceMode === 'public' ? <div className="audience-public-state"><span className="eyebrow">Unrestricted access</span><p>Any active user in the system can open this form with the link.</p><button type="button" className="link-btn" onClick={chooseInvited} disabled={readOnly}>Add specific respondents instead</button></div> : <div className="audience-columns">
+      {loading ? <p className="muted audience-state">Loading respondents…</p> : error ? <button className="link-btn" onClick={load}>Try again</button> : audienceMode === 'public' ? <div className="audience-public-state"><span className="eyebrow">Unrestricted access</span><button type="button" className="link-btn" onClick={chooseInvited} disabled={readOnly}>Add specific respondents instead</button></div> : <div className="audience-columns">
         <section className="audience-pane" aria-labelledby="available-respondents-title">
           <header className="audience-pane__head">
             <h2 id="available-respondents-title" className="h3">Available respondents</h2>
