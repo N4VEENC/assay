@@ -63,7 +63,17 @@ export default function App() {
       const travel = Math.max(0, height - thumbHeight);
       const top = Math.max(0, rect.top / scale);
       track.style.top = `${top}px`;
-      track.style.right = `${Math.max(0, (window.innerWidth - rect.right) / scale + 2)}px`;
+      if (!isDocument && activeTarget.classList.contains('audience-list')) {
+        track.style.width = '4px';
+        thumb.style.left = '0px';
+        thumb.style.width = '4px';
+        track.style.right = `${Math.max(0, (window.innerWidth - rect.right) / scale - 6)}px`;
+      } else {
+        track.style.width = '8px';
+        thumb.style.left = '2px';
+        thumb.style.width = '4px';
+        track.style.right = `${Math.max(0, (window.innerWidth - rect.right) / scale + 2)}px`;
+      }
       track.style.height = `${Math.min(height, window.innerHeight / scale - top)}px`;
       thumb.style.height = `${thumbHeight}px`;
       thumb.style.transform = `translateY(${getScrollTop() / maxScroll * travel}px)`;

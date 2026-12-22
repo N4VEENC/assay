@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, msg } from '../api';
-import { DD, toast } from '../components.jsx';
+import { DD, getLayoutScale, toast } from '../components.jsx';
 import { countLine, countPct, fmt1, percent } from '../insightsFormat';
 
 const findingOrder = ['GAP', 'STRENGTH', 'SPLIT', 'LOW_CONFIDENCE', 'CONSENSUS', 'NO_CLEAR_STANDARD', 'CHECKBOX_GAP', 'WIDELY_ADOPTED', 'OUTLIER'];
@@ -60,6 +60,7 @@ function ResponsePatternDialog({ scope, questions, consensusPct, submitted, smal
   return <dialog ref={dialog} className="admin-record-dialog insight-summary-dialog" aria-labelledby={headingId} onCancel={(event) => { event.preventDefault(); onClose(); }}>
     {scope && <>
       <header className="insight-summary-dialog__heading"><div><span className="eyebrow">Response summary</span><h2 id={headingId} className="h3">{scope.title}</h2></div><button type="button" className="link-btn" onClick={onClose}>Close</button></header>
+      <div className="insight-summary-dialog__body">
       <p className="muted insight-summary-dialog__note">Response patterns only. No score or good/bad judgment. Text answers and unsupported question types are not summarized.</p>
       <p className="muted insight-summary-dialog__coverage">Based on {submitted} submitted respondents · {questions.length} analyzed questions.{smallSample ? ' Small sample; treat patterns with care.' : ''}</p>
       <section className="insight-summary-rollup" aria-label="Response pattern counts">
@@ -74,7 +75,7 @@ function ResponsePatternDialog({ scope, questions, consensusPct, submitted, smal
           <div className={`insight-summary-question__pattern insight-summary-question__pattern--${pattern.kind}`}><b>{pattern.label}</b><span>{pattern.detail}</span></div>
         </div>)}
       </section>
-      <div className="insight-summary-dialog__actions"><button type="button" className="link-btn" onClick={onClose}>Close summary</button></div>
+      </div>
     </>}
   </dialog>;
 }
@@ -128,6 +129,8 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
   const [selectedQuestionId, setSelectedQuestionId] = useState(null);
   const [selectedOptionKey, setSelectedOptionKey] = useState(null);
   const [summaryScope, setSummaryScope] = useState(null);
+  const [sectionWidth, setSectionWidth] = useState(360);
+  const [questionWidth, setQuestionWidth] = useState(400);
 
   useEffect(() => {
     let live = true;
@@ -160,6 +163,13 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
   const sectionItems = [{ value: 'all', label: 'All sections' }, ...sections.map((item) => ({ value: String(item.id), label: `${item.code ? item.code + ' · ' : ''}${item.name}` }))];
   const typeCounts = questions.reduce((counts, question) => { const key = typeForFilter(question.type); counts[key] = (counts[key] || 0) + 1; return counts; }, {});
   const typeFilters = [['all', 'All'], ['scale', 'Scale'], ['single', 'Single'], ['multi', 'Checkboxes'], ['number', 'Number']];
+  const typeItems = typeFilters.filter(([value]) => value === 'all' || typeCounts[value] > 0)
+    .map(([value, label]) => ({ value, label: `${label} · ${value === 'all' ? questions.length : typeCounts[value]}` }));
+  const findingItems = [
+    { value: 'all', label: `All findings · ${Object.values(findings || {}).reduce((sum, count) => sum + Number(count || 0), 0)}` },
+    ...findingOrder.filter((code) => findings?.[code] > 0)
+      .map((code) => ({ value: code, label: `${findingLabels[code]} · ${findings[code]}` })),
+  ];
 
   const resetFilters = () => { setSection('all'); setType('all'); setFinding(null); setSelectedSectionId(null); setSelectedDimensionId(null); setSelectedQuestionId(null); setSelectedOptionKey(null); };
   const activeSection = sections.find((item) => String(item.id) === String(selectedSectionId));
@@ -209,6 +219,38 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
     : ['SINGLE', 'DROPDOWN', 'YES_NO', 'LIKERT'].includes(activeQuestion?.type) ? (activeQuestion.distribution || [])
       : activeQuestion?.type === 'MULTI' ? (activeQuestion.options || []) : [];
 
+  const beginSectionResize = (event) => {
+    event.preventDefault();
+    const start = event.clientX;
+    const width = sectionWidth;
+    const scale = getLayoutScale();
+    document.body.classList.add('is-resizing');
+    const move = (pointer) => setSectionWidth(Math.min(400, Math.max(180, width + (pointer.clientX - start) / scale)));
+    const end = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.body.classList.remove('is-resizing');
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end, { once: true });
+  };
+
+  const beginQuestionResize = (event) => {
+    event.preventDefault();
+    const start = event.clientX;
+    const width = questionWidth;
+    const scale = getLayoutScale();
+    document.body.classList.add('is-resizing');
+    const move = (pointer) => setQuestionWidth(Math.min(520, Math.max(220, width + (pointer.clientX - start) / scale)));
+    const end = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.body.classList.remove('is-resizing');
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end, { once: true });
+  };
+
   return <div className="insights-view">
     <h2 className="eyebrow rule-title">Overview</h2>
     <div className="insights-overview-line">
@@ -223,14 +265,11 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
       <div className="insights-question-heading"><h2 className="eyebrow rule-title">Findings</h2><button className="link-btn" onClick={download}>Export insights ↓</button></div>
       <div className="insights-filters">
         <label><span className="eyebrow">Section</span><DD value={section} items={sectionItems} onChange={(value) => { setSection(value); setSelectedSectionId(value === 'all' ? null : value); setSelectedDimensionId(null); setSelectedQuestionId(null); setSelectedOptionKey(null); }} /></label>
-        <div className="insight-type-filter-wrap"><span className="eyebrow">Question type</span><div className="insight-type-filter" role="group" aria-label="Filter by question type">{typeFilters.filter(([value]) => value === 'all' || typeCounts[value] > 0).map(([value, label]) => <button type="button" key={value} className={`insight-type-filter__button${type === value ? ' is-active' : ''}`} aria-pressed={type === value} onClick={() => { setType(value); setSelectedQuestionId(null); setSelectedOptionKey(null); }}><span>{label}</span><b>{value === 'all' ? questions.length : typeCounts[value]}</b></button>)}</div></div>
-      </div>
-      <div className="finding-list insight-finding-list" aria-label="Filter by finding">
-        <button type="button" className={`finding-btn${finding === null ? ' is-active' : ''}`} aria-pressed={finding === null} onClick={() => { setFinding(null); setSelectedQuestionId(null); setSelectedOptionKey(null); }}><span>All findings</span><b>{Object.values(findings || {}).reduce((sum, count) => sum + Number(count || 0), 0)}</b></button>
-        {findingOrder.filter((code) => findings?.[code] > 0).map((code) => <button type="button" key={code} className={`finding-btn${finding === code ? ' is-active' : ''}`} aria-pressed={finding === code} onClick={() => { setFinding(finding === code ? null : code); setSelectedQuestionId(null); setSelectedOptionKey(null); }}><span>{findingLabels[code]}</span><b>{findings[code]}</b></button>)}
+        <label><span className="eyebrow">Question type</span><DD value={type} items={typeItems} ariaLabel="Filter by question type" onChange={(value) => { setType(value); setSelectedQuestionId(null); setSelectedOptionKey(null); }} /></label>
+        <label><span className="eyebrow">Finding</span><DD value={finding || 'all'} items={findingItems} ariaLabel="Filter by finding" onChange={(value) => { setFinding(value === 'all' ? null : value); setSelectedQuestionId(null); setSelectedOptionKey(null); }} /></label>
       </div>
 
-      {header.submitted === 0 ? <p className="muted insights-empty">No submitted responses for this version.</p> : <div className="insight-workspace">
+      {header.submitted === 0 ? <p className="muted insights-empty">No submitted responses for this version.</p> : <div className="insight-workspace" style={{ '--insight-section-width': `${sectionWidth}px`, '--insight-question-width': `${questionWidth}px` }}>
         <aside className="insight-index" aria-label="Sections and dimensions">
           <div className="insight-index__heading"><span className="eyebrow">Sections</span><b>{sections.length}</b></div>
           <button type="button" className={`insight-index__all${selectedSectionId === null ? ' is-active' : ''}`} onClick={resetFilters}><span>All questions</span><b>{filtered.length}</b></button>
@@ -242,10 +281,12 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
           })}</div>
         </aside>
 
+        <div className="insight-splitter" role="separator" aria-orientation="vertical" aria-label="Resize sections pane" aria-valuemin={180} aria-valuemax={400} aria-valuenow={Math.round(sectionWidth)} tabIndex={0} onPointerDown={beginSectionResize} onDoubleClick={() => setSectionWidth(360)} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setSectionWidth((width) => Math.max(180, width - 20)); if (event.key === 'ArrowRight') setSectionWidth((width) => Math.min(400, width + 20)); if (event.key === 'Home') setSectionWidth(360); }}><span /></div>
+
         <aside className="insight-question-index" aria-label="Questions in selection">
           <div className="insight-question-index__heading"><span className="eyebrow">{activeDimension ? activeDimension.name : activeSection ? `${activeSection.code ? `${activeSection.code} · ` : ''}${activeSection.name}` : 'All questions'}</span><b>{middleQuestions.length}</b>{(activeDimension || activeSection) && <button type="button" className="link-btn insight-summary-trigger" onClick={openSummary}>Summary</button>}</div>
           <div className="insight-question-index__scroll">
-            {middleQuestions.length === 0 ? <p className="muted insights-empty">No questions match.</p> : middleQuestions.map((question) => {
+            {middleQuestions.length === 0 ? <p className="muted insight-question-empty">No questions match.</p> : middleQuestions.map((question) => {
               const active = String(activeQuestion?.questionId) === String(question.questionId);
               return <button type="button" key={question.questionId} className={`insight-question-item${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => { setSelectedQuestionId(question.questionId); setSelectedOptionKey(null); }}>
                 <span className="insight-question-item__id">{question.externalId || `Q${question.questionId}`}</span>
@@ -255,6 +296,8 @@ export default function Insights({ formId, versionId, onOpenQuestion }) {
             })}
           </div>
         </aside>
+
+        <div className="insight-splitter" role="separator" aria-orientation="vertical" aria-label="Resize questions pane" aria-valuemin={220} aria-valuemax={520} aria-valuenow={Math.round(questionWidth)} tabIndex={0} onPointerDown={beginQuestionResize} onDoubleClick={() => setQuestionWidth(400)} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setQuestionWidth((width) => Math.max(220, width - 20)); if (event.key === 'ArrowRight') setQuestionWidth((width) => Math.min(520, width + 20)); if (event.key === 'Home') setQuestionWidth(400); }}><span /></div>
 
         <main className="insight-detail" aria-live="polite">
           {!activeQuestion ? <div className="insight-detail-empty"><h3>Select a question</h3><p className="muted">Choose a question from the middle list to see its evidence and option-level response detail.</p></div> : <>
